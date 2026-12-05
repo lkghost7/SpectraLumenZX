@@ -59,14 +59,14 @@ python dev/build.py
 
 ---
 
-## 4. Баг-репорты (🐞) и пожелания (💡)
-- **Файлы на GitHub (новые записи сверху):**
-  - `feedback/bugs.md` — https://github.com/lkghost7/SpectraLumenZX/blob/main/feedback/bugs.md
-  - `feedback/wishes.md` — https://github.com/lkghost7/SpectraLumenZX/blob/main/feedback/wishes.md
+## 4. Баг-репорты (🐞) и пожелания (💡) — приватно
+- **Приватный репозиторий (видит только `lkghost7`):** https://github.com/lkghost7/SpectraLumenZX-feedback
+  - `feedback/bugs.md` — https://github.com/lkghost7/SpectraLumenZX-feedback/blob/main/feedback/bugs.md
+  - `feedback/wishes.md` — https://github.com/lkghost7/SpectraLumenZX-feedback/blob/main/feedback/wishes.md
 - **Сервер-посредник:** Cloudflare Worker `https://slzx-feedback.lkghost7.workers.dev`
   - Код воркера: `dev/cloudflare_worker.js`
-  - Конфиг деплоя: `dev/wrangler.toml`
+  - Конфиг деплоя: `dev/wrangler.toml` (`GITHUB_REPO = "lkghost7/SpectraLumenZX-feedback"`)
   - Обновить воркер при правках: `cd dev && npx wrangler deploy`
   - Обновить токен GitHub (если когда-либо отзовёте/пересоздадите):
     `cd dev && echo "<новый_github_pat>" | npx wrangler secret put GITHUB_TOKEN`
-  - Нужные права токена: Fine-Grained PAT только для `lkghost7/SpectraLumenZX`, `Contents: Read and write`.
+  - Нужные права токена: Fine-Grained PAT для `lkghost7/SpectraLumenZX-feedback`, `Contents: Read and write`.
