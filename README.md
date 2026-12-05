@@ -8,8 +8,14 @@
 
 ## Скачать свежий релиз
 
-- **[Страница релизов (все версии и список изменений)](https://github.com/lkghost7/SpectraLumenZX/releases/latest)**
-- **[Скачать `SpectraLumenZX.exe` (Windows 10/11, один файл, установка не требуется)](https://github.com/lkghost7/SpectraLumenZX/releases/latest/download/SpectraLumenZX.exe)**
+<p>
+  <a href="https://github.com/lkghost7/SpectraLumenZX/releases/latest/download/SpectraLumenZX.exe">
+    <img src="https://img.shields.io/badge/%E2%AC%87%20%D0%A1%D0%9A%D0%90%D0%A7%D0%90%D0%A2%D0%AC%20SpectraLumenZX.exe-Windows%2010%2F11-2ea043?style=for-the-badge&logo=windows&logoColor=white" height="44" alt="Скачать SpectraLumenZX.exe" />
+  </a>
+</p>
+
+- **[Страница релиза и список изменений](https://github.com/lkghost7/SpectraLumenZX/releases/latest)**
+- Один файл без установки — Python не нужен, требуется только Windows 10/11.
 
 ## Автообновление и обратная связь
 

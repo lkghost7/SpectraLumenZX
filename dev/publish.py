@@ -1,9 +1,9 @@
 # -*- coding: utf-8 -*-
 """Публикация новой версии Spectra Lumen ZX на GitHub в одну команду.
 Использование:
-  python dev/publish.py 0.64 "Описание изменений"
-  python dev/publish.py 0.64 "Описание изменений" --exe      (также пересоберёт и зальёт SpectraLumenZX.exe в Release)
-  python dev/publish.py 0.64 "Описание изменений" --no-push
+  python dev/publish.py 0.69 "Описание изменений"
+  python dev/publish.py 0.69 "Описание изменений" --exe      (пересоберёт и зальёт SpectraLumenZX.exe в Release)
+  python dev/publish.py 0.69 "Описание изменений" --no-push
 """
 import pathlib, shutil, subprocess, sys
 
@@ -21,6 +21,20 @@ def run(cmd, check=True):
     return subprocess.call(cmd, cwd=str(ROOT))
 
 
+def update_changelog(ver, notes):
+    cf = ROOT / 'CHANGELOG.md'
+    entry = f'- **v{ver}** — {notes or "Обновление эмулятора"}'
+    lines = cf.read_text(encoding='utf-8').splitlines() if cf.is_file() else ['# История обновлений Spectra Lumen ZX', '']
+    # Удаляем прежнюю строку этой же версии, если пересобираем
+    lines = [l for l in lines if not l.strip().startswith(f'- **v{ver}**')]
+    insert_at = next((i for i, l in enumerate(lines) if l.strip().startswith('- **v')), len(lines))
+    if insert_at == len(lines) and lines and lines[-1].strip():
+        lines.append('')
+        insert_at = len(lines)
+    lines.insert(insert_at, entry)
+    cf.write_text('\n'.join(lines).rstrip() + '\n', encoding='utf-8')
+
+
 def main():
     args = [a for a in sys.argv[1:] if not a.startswith('--')]
     flags = {a for a in sys.argv[1:] if a.startswith('--')}
@@ -33,6 +47,7 @@ def main():
     ver = args[0].strip()
     notes = args[1].strip() if len(args) > 1 else ''
     (ROOT / 'VERSION').write_text(ver + '\n', encoding='utf-8')
+    update_changelog(ver, notes)
     print(f'=== Сборка версии {ver} ===')
     build.build(notes=notes)
 
@@ -65,10 +80,9 @@ def main():
     run(['git', 'tag', '-f', tag, '-m', msg])
     run(['git', 'push', '-f', 'origin', tag])
 
-    # Если установлен gh CLI и есть SpectraLumenZX.exe — прикладываем .exe к релизу
-    gh = shutil.which('gh')
+    gh = shutil.which('gh') or r'C:\Program Files\GitHub CLI\gh.exe'
     exe = ROOT / 'SpectraLumenZX.exe'
-    if gh and exe.is_file() and ('--exe' in flags or '--upload-exe' in flags):
+    if pathlib.Path(gh).is_file() and exe.is_file() and ('--exe' in flags or '--upload-exe' in flags):
         print(f'=== Загрузка {exe.name} в GitHub Release {tag} ===')
         rc = run([gh, 'release', 'upload', tag, str(exe), '--clobber'], check=False)
         if rc != 0:

@@ -18,28 +18,75 @@ jobs:
       - name: Prepare Release Notes
         id: meta
         run: |
-          VER="${GITHUB_REF_NAME#v}"
-          NOTES=$(python3 -c "import json; d=json.load(open('updates/version.json', encoding='utf-8')); print(d.get('notes',''))" 2>/dev/null || echo "")
-          {
-            echo "ver=$VER"
-            echo "notes<<EOF"
-            echo "## Spectra Lumen ZX v$VER"
-            echo ""
-            if [ -n "$NOTES" ]; then
-              echo "$NOTES"
-              echo ""
-            fi
-            echo "### Установка и обновление"
-            echo "- Если эмулятор уже установлен — нажмите моргающую плашку **Update** в нижней панели, обновление применится без перезапуска."
-            echo "- Для чистой установки скачайте **SpectraLumenZX.exe** из вложений ниже."
-            echo "EOF"
-          } >> "$GITHUB_OUTPUT"
+          python3 - <<'PY'
+          import json, os, pathlib, urllib.parse
+
+          tag = os.environ['GITHUB_REF_NAME']
+          ver = tag.lstrip('v')
+          notes = ''
+          vf = pathlib.Path('updates/version.json')
+          if vf.is_file():
+              try:
+                  notes = json.loads(vf.read_text(encoding='utf-8')).get('notes', '').strip()
+              except Exception:
+                  pass
+
+          history = []
+          cf = pathlib.Path('CHANGELOG.md')
+          if cf.is_file():
+              for line in cf.read_text(encoding='utf-8').splitlines():
+                  s = line.strip()
+                  if s.startswith('- **v') and not s.startswith(f'- **v{ver}**'):
+                      history.append(s)
+
+          badge_label = urllib.parse.quote('⬇ СКАЧАТЬ SpectraLumenZX.exe')
+          badge_ver = urllib.parse.quote(f'v{ver} · Windows')
+          dl_url = 'https://github.com/lkghost7/SpectraLumenZX/releases/latest/download/SpectraLumenZX.exe'
+          badge_url = f'https://img.shields.io/badge/{badge_label}-{badge_ver}-2ea043?style=for-the-badge&logo=windows&logoColor=white'
+
+          parts = [
+              f'<p><a href="{dl_url}"><img src="{badge_url}" height="44" alt="Скачать SpectraLumenZX.exe" /></a></p>',
+              '',
+              'Бесплатный открытый эмулятор ZX Spectrum 48K / 128K / Pentagon 128 с игрой по сети, каталогом игр и автообновлением (лицензия MIT · Windows 10/11 · один файл без установки).',
+              '',
+              '<details>',
+              f'<summary><b>Что изменилось в v{ver}</b></summary>',
+              '',
+              f'- {notes or "Обновление эмулятора"}',
+              '',
+              '</details>',
+          ]
+          if history:
+              parts += [
+                  '',
+                  '<details>',
+                  '<summary><b>История предыдущих обновлений</b></summary>',
+                  '',
+                  *history,
+                  '',
+                  '</details>',
+              ]
+
+          body = '\n'.join(parts)
+          with open(os.environ['GITHUB_OUTPUT'], 'a', encoding='utf-8') as out:
+              out.write(f'ver={ver}\n')
+              out.write('body<<__EOF__\n' + body + '\n__EOF__\n')
+          PY
 
       - name: Create or Update Release
         uses: softprops/action-gh-release@v2
         with:
           name: "Spectra Lumen ZX v${{ steps.meta.outputs.ver }}"
-          body: ${{ steps.meta.outputs.notes }}
-          files: |
-            updates/bundle.json.gz
-            updates/version.json
+          body: ${{ steps.meta.outputs.body }}
+
+      - name: Delete Older Releases (keep only latest)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          CURRENT="${GITHUB_REF_NAME}"
+          gh release list --limit 50 --json tagName --jq '.[].tagName' | while read -r TAG; do
+            if [ -n "$TAG" ] && [ "$TAG" != "$CURRENT" ]; then
+              echo "Deleting old release: $TAG"
+              gh release delete "$TAG" --yes --cleanup-tag || true
+            fi
+          done
