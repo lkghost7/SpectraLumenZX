@@ -1,11 +1,11 @@
 {
-  "version": "0.69",
+  "version": "0.70",
   "min_exe": "0.63",
   "bundle_url": "https://raw.githubusercontent.com/lkghost7/SpectraLumenZX/main/updates/bundle.json.gz",
-  "sha256": "c752f849213273308c2cc9da92557a7f850acada9a201a423d89b8226db1dddb",
-  "size": 197132,
-  "notes": "Одна общая кнопка обратной связи (баг-репорт / пожелание внутри) рядом с левыми значками; название вынесено в центр шапки",
+  "sha256": "420c9b56d90b96ae399d27da407ff775e2127998afd3268fc4d759a226507fc2",
+  "size": 218095,
+  "notes": "Переключение языка интерфейса (EN по умолчанию, RU, ES) в верхней панели с полным переводом эмулятора",
   "feedback_url": "https://slzx-feedback.lkghost7.workers.dev",
   "exe_url": "https://github.com/lkghost7/SpectraLumenZX/releases/latest/download/SpectraLumenZX.exe",
-  "updated_at": "2026-12-05T19:38:33Z"
+  "updated_at": "2026-12-05T19:53:50Z"
 }

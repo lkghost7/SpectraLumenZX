@@ -67,7 +67,8 @@ def build(notes=None):
     ) + '}'
 
     tpl = (S / 'src' / 'index.html').read_text(encoding='utf8')
-    app_js = (S / 'src' / 'app.js').read_text(encoding='utf8')
+    i18n_js = (S / 'src' / 'i18n.js').read_text(encoding='utf8')
+    app_js = i18n_js + '\n' + (S / 'src' / 'app.js').read_text(encoding='utf8')
     cat_js = (S / 'src' / 'cat.js').read_text(encoding='utf8')
     net_code = (
         (S / 'src' / 'photon.js').read_text(encoding='utf8') + '\n'

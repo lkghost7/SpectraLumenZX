@@ -1715,6 +1715,26 @@
   if ($('#bFbSend')) $('#bFbSend').onclick = sendFb;
   if ($('#fbSheet')) $('#fbSheet').addEventListener('pointerdown', e => { if (e.target.id === 'fbSheet') closeFb(); });
 
+  // ---------- переключатель языка (EN / RU / ES) ----------
+  if ($('#bLang') && window.ZXI18n) {
+    $('#bLang').onclick = e => {
+      e.stopPropagation();
+      const m = $('#mLang'), was = m.classList.contains('show');
+      hideMenus();
+      if (was) return;
+      m.innerHTML = '';
+      for (const [code, shortCode, nativeName] of ZXI18n.LANGS) {
+        const b = el('button', 'it' + (ZXI18n.lang === code ? ' on' : ''));
+        const tag = el('b', '', shortCode); tag.style.minWidth = '26px';
+        b.append(tag, el('span', '', nativeName));
+        b.onclick = () => { hideMenus(); ZXI18n.setLang(code); };
+        m.appendChild(b);
+      }
+      const r = $('#bLang').getBoundingClientRect();
+      placeMenu(m, r.left, r.bottom + 6);
+    };
+  }
+
   // Проверка обновлений: через 2.5 с после запуска и каждые 10 минут
   setTimeout(() => checkForUpdate(false), 2500);
   setInterval(() => { if (!(window.ZXNet && ZXNet.active())) checkForUpdate(false); }, 10 * 60 * 1000);
@@ -1759,7 +1779,7 @@
 
   // ---------- go ----------
   $$('button').forEach(b => b.addEventListener('focus', () => b.blur()));
-  $('#vol').value = cfg.vol; filterChip(); perfChips(); setTheme(cfg.theme); tapeMode(); renderBar(); updatePadChip(); ctlHint(); fit(); initAudio();
+  $('#vol').value = cfg.vol; filterChip(); perfChips(); setTheme(cfg.theme); tapeMode(); renderBar(); updatePadChip(); ctlHint(); if (window.ZXI18n) ZXI18n.start(); fit(); initAudio();
   requestAnimationFrame(tick);
   // Мост для сетевого режима: всё, что ему нужно от эмулятора.
   window.ZXNetApi = {
