@@ -1,0 +1,45 @@
+name: GitHub Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Prepare Release Notes
+        id: meta
+        run: |
+          VER="${GITHUB_REF_NAME#v}"
+          NOTES=$(python3 -c "import json; d=json.load(open('updates/version.json', encoding='utf-8')); print(d.get('notes',''))" 2>/dev/null || echo "")
+          {
+            echo "ver=$VER"
+            echo "notes<<EOF"
+            echo "## Spectra Lumen ZX v$VER"
+            echo ""
+            if [ -n "$NOTES" ]; then
+              echo "$NOTES"
+              echo ""
+            fi
+            echo "### Установка и обновление"
+            echo "- Если эмулятор уже установлен — нажмите моргающую плашку **Update** в нижней панели, обновление применится без перезапуска."
+            echo "- Для чистой установки скачайте **SpectraLumenZX.exe** из вложений ниже."
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Create or Update Release
+        uses: softprops/action-gh-release@v2
+        with:
+          name: "Spectra Lumen ZX v${{ steps.meta.outputs.ver }}"
+          body: ${{ steps.meta.outputs.notes }}
+          files: |
+            updates/bundle.json.gz
+            updates/version.json

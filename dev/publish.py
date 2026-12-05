@@ -2,9 +2,10 @@
 """Публикация новой версии Spectra Lumen ZX на GitHub в одну команду.
 Использование:
   python dev/publish.py 0.64 "Описание изменений"
+  python dev/publish.py 0.64 "Описание изменений" --exe      (также пересоберёт и зальёт SpectraLumenZX.exe в Release)
   python dev/publish.py 0.64 "Описание изменений" --no-push
 """
-import pathlib, subprocess, sys
+import pathlib, shutil, subprocess, sys
 
 DEV = pathlib.Path(__file__).resolve().parent
 ROOT = DEV.parent
@@ -12,9 +13,12 @@ sys.path.insert(0, str(DEV))
 import build
 
 
-def run(cmd):
+def run(cmd, check=True):
     print('>', ' '.join(cmd))
-    subprocess.check_call(cmd, cwd=str(ROOT))
+    if check:
+        subprocess.check_call(cmd, cwd=str(ROOT))
+        return 0
+    return subprocess.call(cmd, cwd=str(ROOT))
 
 
 def main():
@@ -23,7 +27,7 @@ def main():
     if not args:
         cur = build.read_ver()
         print(f'Текущая версия: {cur}')
-        print('Использование: python dev/publish.py <новая_версия> ["описание изменений"] [--no-push]')
+        print('Использование: python dev/publish.py <новая_версия> ["описание изменений"] [--exe] [--no-push]')
         return 1
 
     ver = args[0].strip()
@@ -31,6 +35,10 @@ def main():
     (ROOT / 'VERSION').write_text(ver + '\n', encoding='utf-8')
     print(f'=== Сборка версии {ver} ===')
     build.build(notes=notes)
+
+    if '--exe' in flags:
+        print(f'=== Сборка SpectraLumenZX.exe v{ver} ===')
+        run([sys.executable, str(DEV / 'build_exe.py'), '1'])
 
     if '--no-push' in flags:
         print('Собрано локально (--no-push).')
@@ -40,7 +48,6 @@ def main():
         print('Git-репозиторий ещё не инициализирован. См. GITHUB_SETUP.md')
         return 1
 
-    # Подтягиваем свежие баги/пожелания из GitHub перед отправкой новой версии
     try:
         run(['git', 'pull', '--rebase', 'origin', 'main'])
     except subprocess.CalledProcessError:
@@ -48,14 +55,26 @@ def main():
 
     run(['git', 'add', '-A'])
     st = subprocess.check_output(['git', 'status', '--porcelain'], cwd=str(ROOT), text=True).strip()
-    if not st:
-        print('Нет изменений для коммита.')
-        return 0
-
     msg = f'v{ver}' + (f': {notes}' if notes else '')
-    run(['git', 'commit', '-m', msg])
+    if st:
+        run(['git', 'commit', '-m', msg])
+
     run(['git', 'push', '-u', 'origin', 'main'])
-    print(f'\nГотово! Версия {ver} опубликована на GitHub — у пользователей загорится плашка Update.')
+
+    tag = f'v{ver}'
+    run(['git', 'tag', '-f', tag, '-m', msg])
+    run(['git', 'push', '-f', 'origin', tag])
+
+    # Если установлен gh CLI и есть SpectraLumenZX.exe — прикладываем .exe к релизу
+    gh = shutil.which('gh')
+    exe = ROOT / 'SpectraLumenZX.exe'
+    if gh and exe.is_file() and ('--exe' in flags or '--upload-exe' in flags):
+        print(f'=== Загрузка {exe.name} в GitHub Release {tag} ===')
+        rc = run([gh, 'release', 'upload', tag, str(exe), '--clobber'], check=False)
+        if rc != 0:
+            run([gh, 'release', 'create', tag, str(exe), '--title', f'Spectra Lumen ZX {tag}', '--notes', notes or f'Релиз {tag}'], check=False)
+
+    print(f'\nГотово! Версия {ver} опубликована на GitHub (код + тег {tag} + автообновление Update).')
     return 0
 
 

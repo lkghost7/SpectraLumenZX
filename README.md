@@ -1,5 +1,21 @@
 # Spectra Lumen ZX — эмулятор ZX Spectrum 48K / 128K / Pentagon 128 с TR-DOS
 
+[![Latest Release](https://img.shields.io/github/v/release/lkghost7/SpectraLumenZX?label=%D1%80%D0%B5%D0%BB%D0%B8%D0%B7&color=2f7df6)](https://github.com/lkghost7/SpectraLumenZX/releases/latest)
+[![License: MIT](https://img.shields.io/badge/license-MIT-3ddc97.svg)](LICENSE)
+[![Platform: Windows](https://img.shields.io/badge/Windows-10%20%2F%2011-0078d4.svg)](https://github.com/lkghost7/SpectraLumenZX/releases/latest)
+
+Открытый бесплатный эмулятор ZX Spectrum с игрой по сети вдвоём, каталогом игр, режимом Plus, сглаживающими фильтрами и автообновлением без перезапуска.
+
+## Скачать свежий релиз
+
+- **[Страница релизов (все версии и список изменений)](https://github.com/lkghost7/SpectraLumenZX/releases/latest)**
+- **[Скачать `SpectraLumenZX.exe` (Windows 10/11, один файл, установка не требуется)](https://github.com/lkghost7/SpectraLumenZX/releases/latest/download/SpectraLumenZX.exe)**
+
+## Автообновление и обратная связь
+
+- **Автообновление без перезапуска:** когда выходит новая версия, в нижней панели вместо названия появляется моргающая плашка **`Update`**. Нажмите на неё — интерфейс и ядро обновятся прямо в открытом окне за секунду.
+- **Баг-репорты и пожелания:** в верхней панели есть значки 🐞 (сообщить об ошибке) и 💡 (отправить пожелание) — сообщения автоматически сохраняются в [`feedback/bugs.md`](feedback/bugs.md) и [`feedback/wishes.md`](feedback/wishes.md).
+
 Весь эмулятор — один файл **ZX.html** (ядро на JavaScript, ПЗУ внутри). Python здесь только открывает для него окно.
 
 ## Запуск
@@ -130,3 +146,7 @@ Ctrl+N или кнопка «Игра по сети». Вверху окна с�
   в настройках роутера. Windows при первом запуске спросит про брандмауэр — разрешить. Проверка: друг открывает в браузере
   `http://IP:47800` — должна появиться строка «сервер работает». Подойдёт и Radmin VPN / ZeroTier: тогда адрес из той сети.
 - Свой сервер на Linux/VPS: `python3 netrelay.py 47800`, оба подключаются к нему через «Ввести IP-адрес».
+
+## Лицензия
+
+Проект распространяется с открытым исходным кодом под лицензией **[MIT](LICENSE)**.
