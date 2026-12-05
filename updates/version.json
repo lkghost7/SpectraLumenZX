@@ -1,11 +1,11 @@
 {
-  "version": "0.67",
+  "version": "0.68",
   "min_exe": "0.63",
   "bundle_url": "https://raw.githubusercontent.com/lkghost7/SpectraLumenZX/main/updates/bundle.json.gz",
-  "sha256": "3e99ceb1d602164dde52274b636e652619646f6fcd51754fcc195ac8b5c9d964",
-  "size": 197169,
-  "notes": "Mesh: 0 вместо красного значка при выключенном смешивании кадров",
+  "sha256": "f8c262c3e79f2b7733a52823c479741270a7e537e5e0f3679ee459403225c496",
+  "size": 197139,
+  "notes": "Простая подсказка в «Клавиатуре» и перенос «Показывать ленту и звук» в основные Настройки",
   "feedback_url": "https://slzx-feedback.lkghost7.workers.dev",
   "exe_url": "https://github.com/lkghost7/SpectraLumenZX/releases/latest/download/SpectraLumenZX.exe",
-  "updated_at": "2026-12-05T18:40:59Z"
+  "updated_at": "2026-12-05T18:59:55Z"
 }

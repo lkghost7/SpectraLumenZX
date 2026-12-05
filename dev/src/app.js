@@ -1315,7 +1315,7 @@
       return;
     }
     if (dev === 'pad') dv.innerHTML = padName ? 'Подключён: <b></b>. Тип управления быстро меняется и щелчком по надписи справа внизу.' : 'Геймпад не найден — подключите его и нажмите любую кнопку. Раскладку можно настроить заранее.';
-    else dv.textContent = ALT_WARNING + ' При выключении его клавиши работают как обычная клавиатура Спектрума.';
+    else dv.textContent = 'Нажмите на клавишу, чтобы переназначить её.';
     if (dev === 'pad' && padName) dv.querySelector('b').textContent = shortPad(padName);
     body.appendChild(dv);
     const names = {}; for (const s in SCHEMES) names[s] = SCHEMES[s].n; if (cfg[dev].scheme === 'custom') names.custom = 'Своя';
@@ -1363,6 +1363,11 @@
   }
   function renderSettings(body) {
     body.append(el('div', 'sec', 'Тема'), themeSquares());
+    body.append(el('div', 'sec', 'Лента'), checkBox('Показывать ленту и звук', cfg.tapeShow, input => {
+      cfg.tapeShow = input.checked; save(); renderSheet();
+      const cb = $('#sheetBody input[type=checkbox]'); if (cb) cb.focus({ preventScroll: true });
+    }));
+    if (cfg.tapeShow) slider(body, 'Скорость:', 0, 100, cfg.tapeSpeed, v => v >= 100 ? 'мгновенно' : '×' + (1 + Math.pow(v / 100, 2) * 40).toFixed(v < 30 ? 1 : 0), v => { cfg.tapeSpeed = v; save(); });
     if (assocSt && assocSt.ok) {
       body.appendChild(el('div', 'sec', 'Файлы'));
       const fr = el('div', 'row0');
@@ -1381,10 +1386,6 @@
   $('#advSheet').addEventListener('pointerdown', e => { if (e.target.id === 'advSheet') closeAdv(); });
   function renderAdv() {
     const body = $('#advBody'); body.innerHTML = '';
-    body.append(el('div', 'sec', 'Лента'), checkBox('Показывать ленту и звук', cfg.tapeShow, input => {
-      cfg.tapeShow = input.checked; save(); renderAdv(); $('#advBody input[type=checkbox]').focus({ preventScroll: true });
-    }));
-    if (cfg.tapeShow) slider(body, 'Скорость:', 0, 100, cfg.tapeSpeed, v => v >= 100 ? 'мгновенно' : '×' + (1 + Math.pow(v / 100, 2) * 40).toFixed(v < 30 ? 1 : 0), v => { cfg.tapeSpeed = v; save(); });
     body.appendChild(el('div', 'sec', 'Перемотка'));
     slider(body, 'Вперёд (' + hkName('ff') + '):', 2, 8, cfg.ff, v => '×' + v, v => { cfg.ff = v; save(); });
     slider(body, 'Назад (' + hkName('rew') + '):', 2, 8, cfg.rew, v => '×' + v, v => { cfg.rew = v; save(); });
