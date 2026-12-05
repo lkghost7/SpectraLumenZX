@@ -77,11 +77,9 @@ header{height:44px;flex:none;display:flex;align-items:center;gap:6px;padding:0 6
 .sep:hover{opacity:1;box-shadow:inset 0 0 0 1px var(--acc2)}
 #bar.lock .sep,#bar.lock .sep:hover{box-shadow:none;background:none;opacity:0;cursor:default}
 .sep.drag{opacity:1;box-shadow:inset 0 0 0 1px var(--acc2);cursor:grabbing;transform:scale(1.1)}
-.title{font-weight:650;font-size:13px;letter-spacing:.2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:60%;pointer-events:none}
-.hdrTools{display:inline-flex;align-items:center;gap:5px;margin-left:4px;flex:none}
-.hdrTools .mini{width:29px;height:29px}
-.hdrTools .mini svg{width:17px;height:17px}
-.netLock header :is(#bBug,#bWish){pointer-events:none;opacity:.35;filter:grayscale(1)}
+.titleWrap{flex:1;min-width:0;align-self:stretch;display:flex;align-items:center;justify-content:center;padding:0 10px}
+.title{font-weight:650;font-size:13px;letter-spacing:.2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%;pointer-events:none}
+.netLock header #bFb{pointer-events:none;opacity:.35;filter:grayscale(1)}
 .sp{flex:1;align-self:stretch}
 .mini{width:31px;height:31px;border-radius:9px;display:inline-flex;align-items:center;justify-content:center;color:var(--ink);
   background:var(--btn);box-shadow:inset 0 0 0 1px var(--line);transition:.12s}
@@ -697,6 +695,8 @@ label.chk{position:relative;cursor:pointer}
 #fbSheet h2{grid-column:2;text-align:center}
 #fbSheet #bFbClose{grid-column:3}
 #fbBody{display:flex;flex-direction:column;gap:10px;padding:6px 18px 16px}
+.fbSeg{align-self:center;margin-bottom:2px}
+.fbSeg button{height:28px;padding:0 14px;font-size:12.5px}
 .fbArea{width:100%;min-height:110px;max-height:240px;resize:vertical;padding:10px 12px;border:0;border-radius:11px;font:inherit;font-size:13.5px;line-height:1.45;
   color:var(--ink);background:var(--field);box-shadow:inset 0 0 0 1px var(--line2);outline:none;user-select:text;-webkit-user-select:text}
 .fbArea:focus,.fbInp:focus{box-shadow:inset 0 0 0 2px var(--acc2)}
@@ -809,13 +809,8 @@ select option{background:var(--panel);color:var(--ink)}
 <div id="app" class="off">
   <div id="themeBackdrop" aria-hidden="true"></div>
   <header class="pywebview-drag-region">
-    <button class="mini" id="bCat" title="Каталог игр (Ctrl+L)"><svg viewBox="0 0 24 24"><path d="M4 5h7v6H4zM13 5h7v6h-7zM4 13h7v6H4zM13 13h7v6h-7z"/></svg></button><button class="mini" id="bNet" title="Игра по сети вдвоём (Ctrl+N)"><svg viewBox="0 0 24 24"><path d="M5 12a7 7 0 0114 0M8 12a4 4 0 018 0M12 16v3M7 19h10"/></svg></button><button class="mini plusBtn" id="bPlus" title="Улучшенные версии (Ctrl+A)"><svg viewBox="0 0 24 24"><path d="M12 3.5l2.3 5.4 5.7.6-4.3 3.9 1.3 5.7L12 16.2 7 19.1l1.3-5.7L4 9.5l5.7-.6z"/><path d="M19 2.5v4M17 4.5h4" stroke-linecap="round"/></svg></button>
-    <div class="title" id="title">Spectra Lumen ZX</div>
-    <div class="hdrTools">
-      <button class="mini" id="bBug" title="Сообщить об ошибке (баг-репорт)"><svg viewBox="0 0 24 24"><path d="M8 7a4 4 0 0 1 8 0v1H8zM7 8h10v6a5 5 0 0 1-10 0zM9 4 7.5 2.5M15 4l1.5-1.5M4 10h3M17 10h3M3.5 14H7M17 14h3.5M5 18l2.5-1.5M19 18l-2.5-1.5M12 8v11"/></svg></button>
-      <button class="mini" id="bWish" title="Отправить пожелание"><svg viewBox="0 0 24 24"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.8 10.6c.7.6 1.1 1.4 1.3 2.4h5c.2-1 .6-1.8 1.3-2.4A6 6 0 0 0 12 3z"/></svg></button>
-    </div>
-    <div class="sp pywebview-drag-region"></div>
+    <button class="mini" id="bCat" title="Каталог игр (Ctrl+L)"><svg viewBox="0 0 24 24"><path d="M4 5h7v6H4zM13 5h7v6h-7zM4 13h7v6H4zM13 13h7v6h-7z"/></svg></button><button class="mini" id="bNet" title="Игра по сети вдвоём (Ctrl+N)"><svg viewBox="0 0 24 24"><path d="M5 12a7 7 0 0114 0M8 12a4 4 0 018 0M12 16v3M7 19h10"/></svg></button><button class="mini plusBtn" id="bPlus" title="Улучшенные версии (Ctrl+A)"><svg viewBox="0 0 24 24"><path d="M12 3.5l2.3 5.4 5.7.6-4.3 3.9 1.3 5.7L12 16.2 7 19.1l1.3-5.7L4 9.5l5.7-.6z"/><path d="M19 2.5v4M17 4.5h4" stroke-linecap="round"/></svg></button><button class="mini" id="bFb" title="Обратная связь: баг-репорт или пожелание"><svg viewBox="0 0 24 24"><path d="M4 6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H9l-4 3v-3H6a2 2 0 0 1-2-2zM8.5 9h7M8.5 12.5h4.5"/></svg></button>
+    <div class="titleWrap pywebview-drag-region"><div class="title" id="title">Spectra Lumen ZX</div></div>
     <div id="bar"></div>
     <div class="wb">
       <button id="wMin" title="Свернуть"><svg viewBox="0 0 12 12"><path d="M2 9h8"/></svg></button>
@@ -878,9 +873,10 @@ select option{background:var(--panel);color:var(--ink)}
     <div class="body" id="advBody"></div>
   </div></div>
   <div id="fbSheet"><div class="card">
-    <header><h2 id="fbTitle">Сообщить об ошибке</h2><button class="mini" id="bFbClose" title="Закрыть (Esc)"><svg viewBox="0 0 12 12"><path d="M2.5 2.5l7 7M9.5 2.5l-7 7"/></svg></button></header>
+    <header><h2 id="fbTitle">Обратная связь</h2><button class="mini" id="bFbClose" title="Закрыть (Esc)"><svg viewBox="0 0 12 12"><path d="M2.5 2.5l7 7M9.5 2.5l-7 7"/></svg></button></header>
     <div class="body" id="fbBody">
-      <textarea id="fbText" class="fbArea" rows="5" maxlength="4000" placeholder="Опишите, что произошло..."></textarea>
+      <div class="seg fbSeg"><button id="fbTabBug" class="sel">🐞 Баг-репорт</button><button id="fbTabWish">💡 Пожелание</button></div>
+      <textarea id="fbText" class="fbArea" rows="5" maxlength="4000" placeholder="Опишите, что произошло и в какой игре/момент…"></textarea>
       <input id="fbAuthor" class="fbInp" type="text" maxlength="80" placeholder="Имя или ник (необязательно)">
       <div class="fbMeta" id="fbMeta"></div>
       <div class="fbFoot">

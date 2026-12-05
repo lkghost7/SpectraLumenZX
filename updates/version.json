@@ -1,11 +1,11 @@
 {
-  "version": "0.68",
+  "version": "0.69",
   "min_exe": "0.63",
   "bundle_url": "https://raw.githubusercontent.com/lkghost7/SpectraLumenZX/main/updates/bundle.json.gz",
-  "sha256": "f8c262c3e79f2b7733a52823c479741270a7e537e5e0f3679ee459403225c496",
-  "size": 197139,
-  "notes": "Простая подсказка в «Клавиатуре» и перенос «Показывать ленту и звук» в основные Настройки",
+  "sha256": "c752f849213273308c2cc9da92557a7f850acada9a201a423d89b8226db1dddb",
+  "size": 197132,
+  "notes": "Одна общая кнопка обратной связи (баг-репорт / пожелание внутри) рядом с левыми значками; название вынесено в центр шапки",
   "feedback_url": "https://slzx-feedback.lkghost7.workers.dev",
   "exe_url": "https://github.com/lkghost7/SpectraLumenZX/releases/latest/download/SpectraLumenZX.exe",
-  "updated_at": "2026-12-05T18:59:55Z"
+  "updated_at": "2026-12-05T19:38:33Z"
 }

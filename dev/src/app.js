@@ -1625,17 +1625,21 @@
   }
   if ($('#bUpdate')) $('#bUpdate').onclick = doApplyUpdate;
 
-  // ---------- баг-репорт (жучок) и пожелания ----------
+  // ---------- обратная связь (баг-репорт / пожелание) ----------
   let fbKind = 'bug', fbSending = false;
-  function openFb(kind) {
-    if (netLock()) { toast('В сетевой игре это выключено'); return; }
-    hideMenus();
+  function setFbKind(kind) {
     fbKind = kind === 'wish' ? 'wish' : 'bug';
     const isBug = fbKind === 'bug';
-    $('#fbTitle').textContent = isBug ? 'Сообщить об ошибке' : 'Пожелание или идея';
+    if ($('#fbTabBug')) $('#fbTabBug').classList.toggle('sel', isBug);
+    if ($('#fbTabWish')) $('#fbTabWish').classList.toggle('sel', !isBug);
     $('#fbText').placeholder = isBug
       ? 'Опишите, что произошло и в какой игре/момент…'
       : 'Напишите, что хотелось бы улучшить или добавить…';
+  }
+  function openFb(kind) {
+    if (netLock()) { toast('В сетевой игре это выключено'); return; }
+    hideMenus();
+    setFbKind(kind || fbKind);
     $('#fbText').value = '';
     const savedAuthor = localStorage.getItem('zx.fbAuthor') || localStorage.getItem('zx.netNick') || '';
     if (!$('#fbAuthor').value && savedAuthor) $('#fbAuthor').value = savedAuthor;
@@ -1704,8 +1708,9 @@
       .then(d => done(d && d.ok ? { ok: true, text: 'Спасибо! Сообщение отправлено.' } : { ok: false, text: (d && d.error) || 'Ошибка сервера' }))
       .catch(() => done({ ok: false, text: 'Нет связи с сервером' }));
   }
-  if ($('#bBug')) $('#bBug').onclick = () => openFb('bug');
-  if ($('#bWish')) $('#bWish').onclick = () => openFb('wish');
+  if ($('#bFb')) $('#bFb').onclick = () => openFb('bug');
+  if ($('#fbTabBug')) $('#fbTabBug').onclick = () => { setFbKind('bug'); $('#fbText').focus(); };
+  if ($('#fbTabWish')) $('#fbTabWish').onclick = () => { setFbKind('wish'); $('#fbText').focus(); };
   if ($('#bFbClose')) $('#bFbClose').onclick = closeFb;
   if ($('#bFbSend')) $('#bFbSend').onclick = sendFb;
   if ($('#fbSheet')) $('#fbSheet').addEventListener('pointerdown', e => { if (e.target.id === 'fbSheet') closeFb(); });
