@@ -1,11 +1,11 @@
 {
-  "version": "0.74",
+  "version": "0.75",
   "min_exe": "0.63",
   "bundle_url": "https://raw.githubusercontent.com/lkghost7/SpectraLumenZX/main/updates/bundle.json.gz",
-  "sha256": "eb5850bf07166398dd2703f5f356b6099b90ce63059470b145a3200b483af659",
-  "size": 225964,
-  "notes": "Каталог «все релизы» (16 702 игры): таблица без картинок по индексу с кнопками «Запустить» и «Скачать», блокировка смены вида в этом режиме и поддержка архива v2",
+  "sha256": "6d02c6136a9ea6566f24c00808ca9e644be901c9a94958a88b0f6d372ca858f9",
+  "size": 226103,
+  "notes": "Контрастный ползунок прокрутки для тёплой и сиреневой тем, убран зазор над шапкой таблицы «все релизы»",
   "feedback_url": "https://slzx-feedback.lkghost7.workers.dev",
   "exe_url": "https://github.com/lkghost7/SpectraLumenZX/releases/latest/download/SpectraLumenZX.exe",
-  "updated_at": "2026-12-05T22:29:09Z"
+  "updated_at": "2026-12-05T23:11:59Z"
 }

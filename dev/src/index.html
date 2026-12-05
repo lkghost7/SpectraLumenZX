@@ -549,6 +549,14 @@ input[type=range]::-moz-range-thumb{width:14px;height:14px;border:0;border-radiu
 .catGrid::-webkit-scrollbar-thumb{background:var(--line2);border-radius:9px;border:4px solid transparent;background-clip:content-box;min-height:44px}
 .catGrid::-webkit-scrollbar-thumb:hover{background:var(--acc2);background-clip:content-box;border:3px solid transparent}
 .catGrid::-webkit-scrollbar-thumb:active{background:var(--acc);background-clip:content-box;border:3px solid transparent}
+[data-mode=medium] .catGrid::-webkit-scrollbar-track{background:rgba(0,0,0,.22);border-radius:9px}
+[data-mode=medium] .catGrid::-webkit-scrollbar-thumb{background:color-mix(in srgb,var(--surface) 72%,#fff);border:3px solid transparent;background-clip:content-box;min-height:48px}
+[data-mode=medium] .catGrid::-webkit-scrollbar-thumb:hover{background:#fff;border:2px solid transparent;background-clip:content-box}
+[data-mode=medium] .catGrid::-webkit-scrollbar-thumb:active{background:var(--acc);border:2px solid transparent;background-clip:content-box}
+[data-mode=medium] .body::-webkit-scrollbar-track{background:rgba(0,0,0,.10);border-radius:8px}
+[data-mode=medium] .body::-webkit-scrollbar-thumb{background:color-mix(in srgb,var(--acc) 65%,var(--ink));border:3px solid transparent;background-clip:content-box;min-height:44px}
+[data-mode=medium] .body::-webkit-scrollbar-thumb:hover{background:var(--acc);border:2px solid transparent;background-clip:content-box}
+[data-mode=medium] .netGrid,[data-mode=medium] .chatList{scrollbar-color:var(--acc) rgba(0,0,0,.14)}
 .catCard{background:var(--btn);box-shadow:inset 0 0 0 1px var(--line);transition:.12s;border-radius:12px}
 .catCard:hover{background:var(--btnH);box-shadow:inset 0 0 0 1px var(--acc2)}
 .catCard.wait{opacity:.5}
@@ -597,7 +605,7 @@ input[type=range]::-moz-range-thumb{width:14px;height:14px;border:0;border-radiu
 /* режим «все релизы» — таблица с кнопками Запустить / Скачать */
 .catHead .mini.dis{opacity:.3;pointer-events:none;cursor:default}
 .catAll.dim{opacity:.55}
-.catGrid.allTable{padding:2px 14px 12px;cursor:default}
+.catGrid.allTable{padding:0 14px 12px;cursor:default}
 .catTbl{display:flex;flex-direction:column;border-radius:12px;border:1px solid var(--line);background:var(--card)}
 .catTblRow{display:grid;grid-template-columns:minmax(200px,1.75fr) minmax(150px,1.2fr) minmax(120px,1fr) 48px 244px;align-items:center;gap:12px;padding:7px 14px;border-bottom:1px solid var(--line);transition:background .1s}
 .catTblRow:last-child{border-bottom:0}
