@@ -375,6 +375,10 @@
     'Выйти из сетевой игры': ['Leave netplay game', 'Salir del juego en red'],
     'Поставить игру на паузу у обоих (Esc)': ['Pause game for both players (Esc)', 'Pausar partida para ambos (Esc)'],
     'Продолжить игру (Esc)': ['Resume game (Esc)', 'Continuar partida (Esc)'],
+    'или Esc': ['or Esc', 'o Esc'],
+    'или Enter': ['or Enter', 'o Enter'],
+    'Напрямую (WebRTC), Photon отключён': ['Direct (WebRTC), Photon disconnected', 'Directo (WebRTC), Photon desconectado'],
+    'Напрямую (WebRTC): нет ответа от второго': ['Direct (WebRTC): no response from player 2', 'Directo (WebRTC): sin respuesta del jugador 2'],
     'Начать игру заново — второй игрок должен согласиться': ['Restart game — player 2 must agree', 'Reiniciar juego — el jugador 2 debe aceptar'],
     'Да, заново': ['Yes, restart', 'Sí, reiniciar'],
     'Нет': ['No', 'No'],
@@ -768,14 +772,14 @@
     lang = code;
     try { localStorage.setItem('zx.lang', lang); } catch (e) { }
     syncBtn();
-    translateTree(document.getElementById('app') || document.body);
+    translateTree(document.body);
   }
 
   let obs = null;
   function start() {
-    const app = document.getElementById('app') || document.body;
+    const target = document.body;
     syncBtn();
-    translateTree(app);
+    translateTree(target);
     if (obs) return;
     obs = new MutationObserver(muts => {
       if (mutating) return;
@@ -799,7 +803,7 @@
         mutating = false;
       }
     });
-    obs.observe(app, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['title', 'placeholder'] });
+    obs.observe(target, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['title', 'placeholder'] });
   }
 
   window.ZXI18n = {
@@ -807,7 +811,7 @@
     get lang() { return lang; },
     setLang,
     t,
-    apply: () => translateTree(document.getElementById('app') || document.body),
+    apply: () => translateTree(document.body),
     start,
   };
 })();
