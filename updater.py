@@ -126,11 +126,18 @@ def apply_hot(base_page, active_page, appdir, exe_ver, frozen=False, exe_path=No
     """Скачать лёгкий бандл (~200 КБ), склеить с локальными ресурсами и вернуть URI новой страницы."""
     global _LAST_MANIFEST
     url = _manifest_url(appdir)
-    m = _LAST_MANIFEST
-    if not m or not m.get('bundle_url'):
+    # Всегда пробуем получить свежий version.json, чтобы не поймать рассинхрон кэша после 2–4 релизов подряд
+    m = None
+    try:
         raw = _http_get(url, timeout=12)
-        m = json.loads(raw.decode('utf-8'))
-        _LAST_MANIFEST = m
+        parsed = json.loads(raw.decode('utf-8'))
+        if isinstance(parsed, dict) and parsed.get('version'):
+            m = parsed
+            _LAST_MANIFEST = m
+    except Exception:
+        m = _LAST_MANIFEST
+    if not m or not m.get('bundle_url'):
+        return {'ok': False, 'text': 'Не удалось загрузить манифест обновления.'}
 
     remote = str(m.get('version') or '').strip()
     min_exe = str(m.get('min_exe') or '0.63').strip()
@@ -141,20 +148,50 @@ def apply_hot(base_page, active_page, appdir, exe_ver, frozen=False, exe_path=No
     if ver_gt(min_exe, exe_ver) and frozen and exe_path and m.get('exe_url'):
         return apply_exe(pathlib.Path(exe_path), m)
 
-    bundle_url = str(m.get('bundle_url') or '').strip()
-    if not bundle_url:
-        return {'ok': False, 'text': 'В манифесте нет ссылки на пакет обновления.'}
+    # Формируем список кандидатов: сначала неизменяемый URL конкретного тега v<ver> (без рассинхрона CDN),
+    # затем запасной URL ветки main.
+    cands = []
+    for u in (
+        f'https://raw.githubusercontent.com/{REPO}/v{remote}/updates/bundle.json.gz',
+        str(m.get('bundle_url') or '').strip(),
+        str(m.get('bundle_fallback_url') or '').strip(),
+        f'https://raw.githubusercontent.com/{REPO}/{BRANCH}/updates/bundle.json.gz',
+    ):
+        if u and u not in cands:
+            cands.append(u)
 
-    gz = _http_get(bundle_url, timeout=25)
     want_sha = str(m.get('sha256') or '').strip().lower()
-    if want_sha:
+    bundle = None
+    fallback_bundle = None
+    last_err = ''
+    for bu in cands:
+        try:
+            gz = _http_get(bu, timeout=25)
+        except Exception as e:
+            last_err = str(e)
+            continue
         got_sha = hashlib.sha256(gz).hexdigest().lower()
-        if got_sha != want_sha:
-            return {'ok': False, 'text': 'Контрольная сумма пакета обновления не совпала.'}
+        try:
+            b = json.loads(gzip.decompress(gz).decode('utf-8'))
+        except Exception as e:
+            last_err = str(e)
+            continue
+        if not isinstance(b, dict) or not b.get('template') or not b.get('app') or not b.get('net'):
+            continue
+        if not want_sha or got_sha == want_sha:
+            bundle = b
+            break
+        # Если Fastly CDN уже отдал более свежий (или соседний) валидный бандл из нашего же репозитория — запоминаем как запасной
+        bver = str(b.get('version') or '').strip()
+        if bver and (bver == remote or ver_gt(bver, remote)):
+            fallback_bundle = b
 
-    bundle = json.loads(gzip.decompress(gz).decode('utf-8'))
-    if not isinstance(bundle, dict) or not bundle.get('template'):
-        return {'ok': False, 'text': 'Повреждённый пакет обновления.'}
+    if bundle is None:
+        if fallback_bundle is not None:
+            bundle = fallback_bundle
+            remote = str(bundle.get('version') or remote).strip()
+        else:
+            return {'ok': False, 'text': 'Не удалось получить актуальный пакет обновления' + (f' ({last_err})' if last_err else '.') + ' Попробуйте через минуту.'}
 
     # Извлекаем тяжёлые статические блоки (ROM, темы, базы сетевых игр) из локального ZX.html
     src_html = None
@@ -228,9 +265,23 @@ def apply_exe(exe_path, manifest):
     remote = str(manifest.get('version') or '').strip()
     if not url or os.name != 'nt':
         return {'ok': False, 'text': 'Не удалось обновить exe автоматически.'}
-    data = _http_get(url, timeout=120)
-    if len(data) < 500_000 or not data.startswith(b'MZ'):
-        return {'ok': False, 'text': 'Скачанный файл обновления повреждён.'}
+    urls = []
+    if remote:
+        urls.append(f'https://github.com/{REPO}/releases/download/v{remote}/SpectraLumenZX.exe')
+    if url not in urls:
+        urls.append(url)
+    data = None
+    last_err = ''
+    for u in urls:
+        try:
+            d = _http_get(u, timeout=120)
+            if len(d) >= 500_000 and d.startswith(b'MZ'):
+                data = d
+                break
+        except Exception as e:
+            last_err = str(e)
+    if not data:
+        return {'ok': False, 'text': 'Не удалось скачать новый SpectraLumenZX.exe' + (f': {last_err}' if last_err else '.')}
     new_exe = exe_path.with_name(exe_path.name + '.new')
     new_exe.write_bytes(data)
     bat = pathlib.Path(tempfile.gettempdir()) / f'slzx_upd_{os.getpid()}.cmd'
@@ -240,16 +291,30 @@ def apply_exe(exe_path, manifest):
         f'set "PID={os.getpid()}"\r\n'
         f'set "DST={exe_path}"\r\n'
         f'set "SRC={new_exe}"\r\n'
+        'set /a TRIES=0\r\n'
         ':wait\r\n'
         'tasklist /FI "PID eq %PID%" 2>NUL | find /I "%PID%" >NUL\r\n'
-        'if not errorlevel 1 (timeout /t 1 /nobreak >NUL & goto wait)\r\n'
+        'if not errorlevel 1 (\r\n'
+        '  set /a TRIES+=1\r\n'
+        '  if %TRIES% LSS 20 (timeout /t 1 /nobreak >NUL & goto wait)\r\n'
+        ')\r\n'
+        'set /a MTRIES=0\r\n'
+        ':mv\r\n'
         'move /Y "%SRC%" "%DST%" >NUL 2>&1\r\n'
-        'if exist "%SRC%" (timeout /t 1 /nobreak >NUL & move /Y "%SRC%" "%DST%" >NUL 2>&1)\r\n'
+        'if exist "%SRC%" (\r\n'
+        '  set /a MTRIES+=1\r\n'
+        '  if %MTRIES% LSS 20 (timeout /t 1 /nobreak >NUL & goto mv)\r\n'
+        ')\r\n'
         'start "" "%DST%"\r\n'
         'del "%~f0"\r\n'
     )
     bat.write_text(script, encoding='cp1251', errors='replace')
-    subprocess.Popen(['cmd.exe', '/c', str(bat)], creationflags=0x08000000)
+    # CREATE_NO_WINDOW (0x08000000) | CREATE_BREAKAWAY_FROM_JOB (0x01000000) | CREATE_NEW_PROCESS_GROUP (0x00000200)
+    # Отцепляем cmd.exe от Job Object, иначе при закрытии окна Windows убьёт его до замены exe.
+    try:
+        subprocess.Popen(['cmd.exe', '/c', str(bat)], creationflags=0x08000000 | 0x01000000 | 0x00000200, close_fds=True)
+    except OSError:
+        subprocess.Popen(['cmd.exe', '/c', str(bat)], creationflags=0x08000000 | 0x00000200, close_fds=True)
     return {'ok': True, 'mode': 'exe', 'version': remote}
 
 

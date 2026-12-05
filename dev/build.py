@@ -138,7 +138,8 @@ def build(notes=None):
     manifest = {
         'version': ver,
         'min_exe': cfg.get('min_exe', '0.63'),
-        'bundle_url': f'{raw_base}/updates/bundle.json.gz',
+        'bundle_url': f'https://raw.githubusercontent.com/{repo}/v{ver}/updates/bundle.json.gz',
+        'bundle_fallback_url': f'{raw_base}/updates/bundle.json.gz',
         'sha256': sha256,
         'size': len(bundle_gz),
         'notes': prev_notes if notes is None else notes,

@@ -87,6 +87,6 @@ jobs:
           gh release list --limit 50 --json tagName --jq '.[].tagName' | while read -r TAG; do
             if [ -n "$TAG" ] && [ "$TAG" != "$CURRENT" ]; then
               echo "Deleting old release: $TAG"
-              gh release delete "$TAG" --yes --cleanup-tag || true
+              gh release delete "$TAG" --yes || true
             fi
           done

@@ -1,11 +1,12 @@
 {
-  "version": "0.76",
-  "min_exe": "0.76",
-  "bundle_url": "https://raw.githubusercontent.com/lkghost7/SpectraLumenZX/main/updates/bundle.json.gz",
-  "sha256": "3b4b5de1f364720551f4ab7b93931013ee56e7b4894222265fbe98e48ca5248b",
+  "version": "0.77",
+  "min_exe": "0.74",
+  "bundle_url": "https://raw.githubusercontent.com/lkghost7/SpectraLumenZX/v0.77/updates/bundle.json.gz",
+  "bundle_fallback_url": "https://raw.githubusercontent.com/lkghost7/SpectraLumenZX/main/updates/bundle.json.gz",
+  "sha256": "fb9b0b822e611a3eb24237b30602ced9f8dd491f13f81766d336b4d0b4760ec8",
   "size": 226103,
-  "notes": "Подключён онлайн-архив всех релизов (v2/GamesZX.zip, 16 702 игры) прямо с GitHub по HTTP Range",
+  "notes": "Исправлено автообновление через несколько версий подряд (неизменяемые теги без рассинхрона SHA-256 и надёжный перезапуск при обновлении .exe)",
   "feedback_url": "https://slzx-feedback.lkghost7.workers.dev",
   "exe_url": "https://github.com/lkghost7/SpectraLumenZX/releases/latest/download/SpectraLumenZX.exe",
-  "updated_at": "2026-12-05T23:16:37Z"
+  "updated_at": "2026-12-05T23:23:37Z"
 }

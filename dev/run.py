@@ -344,7 +344,9 @@ def _setup_job_object():
         if not job:
             return
         info = JOBOBJECT_EXTENDED_LIMIT_INFORMATION()
-        info.BasicLimitInformation.LimitFlags = 0x00002000   # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+        # KILL_ON_JOB_CLOSE (0x2000) | BREAKAWAY_OK (0x0800): WebView2 закрывается вместе с окном,
+        # но внешний скрипт обновления .exe может отцепиться и спокойно перезапустить программу.
+        info.BasicLimitInformation.LimitFlags = 0x00002000 | 0x00000800
         if k32.SetInformationJobObject(job, 9, ctypes.byref(info), ctypes.sizeof(info)) and \
            k32.AssignProcessToJobObject(job, k32.GetCurrentProcess()):
             _JOB_HANDLE = job
