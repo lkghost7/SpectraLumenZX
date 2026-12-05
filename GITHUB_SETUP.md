@@ -34,7 +34,7 @@ publish.cmd 0.64 "Краткое описание изменений"
 1. **Создайте GitHub Fine-Grained Token:**
    - https://github.com/settings/personal-access-tokens/new
    - Token name: `SpectraLumenZX-Feedback`
-   - Repository access → **Only select repositories** → выберите `SpectraLumenZX`
+   - Repository access → **Only select repositories** → выберите приватный `SpectraLumenZX-feedback`
    - Permissions → Repository permissions → **Contents: Read and write**
    - Нажмите **Generate token** и скопируйте токен (`github_pat_...`).
 
