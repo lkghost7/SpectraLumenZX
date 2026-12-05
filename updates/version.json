@@ -1,11 +1,11 @@
 {
-  "version": "0.70",
+  "version": "0.71",
   "min_exe": "0.63",
   "bundle_url": "https://raw.githubusercontent.com/lkghost7/SpectraLumenZX/main/updates/bundle.json.gz",
-  "sha256": "420c9b56d90b96ae399d27da407ff775e2127998afd3268fc4d759a226507fc2",
-  "size": 218095,
-  "notes": "Переключение языка интерфейса (EN по умолчанию, RU, ES) в верхней панели с полным переводом эмулятора",
+  "sha256": "d4f35d73484087e4cf1bf8a9c269e4554562c79c98543ca154ade821a363d084",
+  "size": 218130,
+  "notes": "Название убрано из верхней панели; для имени запущенной игры зарезервировано место в нижней панели без дёргания",
   "feedback_url": "https://slzx-feedback.lkghost7.workers.dev",
   "exe_url": "https://github.com/lkghost7/SpectraLumenZX/releases/latest/download/SpectraLumenZX.exe",
-  "updated_at": "2026-12-05T19:53:50Z"
+  "updated_at": "2026-12-05T19:57:49Z"
 }

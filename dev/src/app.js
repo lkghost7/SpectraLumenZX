@@ -766,7 +766,7 @@
     current = { name, fmt, data };
     if (isTape(fmt) && !cfg.tapeShow) { c2d.fillStyle = '#000'; c2d.fillRect(0, 0, canvas.width, canvas.height); }
     const nice = name.replace(/^.*[\\/]/, '');
-    $('#title').textContent = nice; document.title = nice.replace(/\.[a-z0-9$!#]+$/i, '') + ' — ' + APP;
+    $('#title').textContent = nice; $('#title').title = nice; document.title = nice.replace(/\.[a-z0-9$!#]+$/i, '') + ' — ' + APP;
     power(true);
     if (actx && actx.state !== 'running' && cfg.vol > 0) setTimeout(() => { if (actx.state !== 'running') toast('Чтобы включился звук, нажмите любую клавишу или щёлкните в окне'); }, 700);
   }
@@ -821,7 +821,7 @@
       plus.attach();
     }
     const t = p.title + (mode === 'orig' ? ' (оригинал)' : mode === 'plus' ? ' Plus' : ' Plus · вдвоём');
-    $('#title').textContent = t; document.title = t + ' — ' + APP;
+    $('#title').textContent = t; $('#title').title = t; document.title = t + ' — ' + APP;
     afterRestart();
     perfChips();
   }
@@ -939,7 +939,7 @@
     else if (current) startGame(current.name, current.fmt, current.data); else if (powered) startBasic();
   }
   function afterRestart() { audioFlush(); held.clear(); padSig = '?'; refresh(); hist.length = 0; quick = null; if (smoother) smoother.reset(); setSrc(zx.fb); dirty = true; coreChip(); }
-  function clearGame() { plusOff(); current = null; loadedSnap = null; archive = null; showZip(); tape.eject(); quick = null; coreNote = ''; $('#title').textContent = APP; document.title = APP; }
+  function clearGame() { plusOff(); current = null; loadedSnap = null; archive = null; showZip(); tape.eject(); quick = null; coreNote = ''; $('#title').textContent = ''; $('#title').title = ''; document.title = APP; }
   function startBasic() { clearGame(); tapeMode(); zx.reset(cfg.model === '48' ? 48 : 128, false, cfg.model === 'pent'); power(true); }
   function powerOff() { if (netCut()) return; if (!powered) return; clearGame(); toggleOsk(false); power(false); }
   function quickSave() { if (!powered) return; quick = { zx: zx.saveState(), tape: tape.getState() }; toast('Состояние сохранено · ' + hkName('load') + ' — загрузить'); }
