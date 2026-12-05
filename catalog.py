@@ -698,26 +698,14 @@ class Catalog:
         else:
             offset, csz = int(offset), int(csz)
 
-        loc = self._all_local_zip(int(j.get('size') or 0))
-        if loc:
-            with open(loc, 'rb') as f:
-                f.seek(offset)
-                hdr = f.read(30)
-                if hdr[:4] != b'PK\x03\x04':
-                    return {'ok': False, 'text': 'повреждён заголовок записи'}
-                meth = struct.unpack('<H', hdr[8:10])[0]
-                fn, ex = struct.unpack('<HH', hdr[26:30])
-                f.seek(offset + 30 + fn + ex)
-                raw_data = f.read(csz)
-        else:
-            raw = self._all_get(offset, offset + csz + 160, archive)
-            if raw[:4] != b'PK\x03\x04':
-                return {'ok': False, 'text': 'повреждён заголовок записи'}
-            meth = struct.unpack('<H', raw[8:10])[0]
-            fn, ex = struct.unpack('<HH', raw[26:30])
-            raw_data = raw[30 + fn + ex:30 + fn + ex + csz]
-            if len(raw_data) < csz:
-                raw_data += self._all_get(offset + 30 + fn + ex + len(raw_data), offset + 30 + fn + ex + csz - 1)
+        raw = self._all_get(offset, offset + csz + 160, archive)
+        if raw[:4] != b'PK\x03\x04':
+            return {'ok': False, 'text': 'повреждён заголовок записи'}
+        meth = struct.unpack('<H', raw[8:10])[0]
+        fn, ex = struct.unpack('<HH', raw[26:30])
+        raw_data = raw[30 + fn + ex:30 + fn + ex + csz]
+        if len(raw_data) < csz:
+            raw_data += self._all_get(offset + 30 + fn + ex + len(raw_data), offset + 30 + fn + ex + csz - 1)
         data = zlib.decompress(raw_data, -15) if meth == 8 else raw_data
         try:
             with open(cp, 'wb') as f:
