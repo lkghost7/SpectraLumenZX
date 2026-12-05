@@ -847,11 +847,32 @@ def run_webview():
                 return k.prefetch()
             if what == 'game':
                 return k.game(a, b)
+            if what == 'all_index':
+                return k.all_index()
+            if what == 'all_game':
+                return k.all_game(a, b, c, req.get('d'))
             if what == 'info':
                 return k.cache_info()
             if what == 'clear':
                 return k.cache_clear()
             return {'ok': False, 'text': 'неизвестный запрос'}
+
+        def cat_save(self, name, data_b64):
+            """Сохранить скачанный файл игры из каталога через системный диалог Windows."""
+            try:
+                fname = os.path.basename(str(name or 'game.zip'))
+                raw = base64.b64decode(data_b64)
+                dlg_type = webview.FileDialog.SAVE if hasattr(webview, 'FileDialog') else webview.SAVE_DIALOG
+                res = win.create_file_dialog(dlg_type, save_filename=fname, file_types=('ZIP archive (*.zip)', 'All files (*.*)'))
+                if not res:
+                    return {'ok': False, 'cancel': True}
+                dst = res[0] if isinstance(res, (list, tuple)) else str(res)
+                with open(dst, 'wb') as f:
+                    f.write(raw)
+                return {'ok': True, 'path': dst}
+            except Exception as e:
+                log(traceback.format_exc())
+                return {'ok': False, 'text': str(e) or e.__class__.__name__}
 
         def cat(self, req):
             # Долгая работа уходит в отдельный поток, окно не замирает.

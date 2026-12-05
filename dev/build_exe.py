@@ -25,6 +25,7 @@ def build(png):
     subprocess.check_call([sys.executable, '-m', 'PyInstaller', '--noconfirm', '--clean', '--onefile', '--noconsole', '--name', name,
                            '--icon', str(ico), '--add-data', str(ROOT / 'ZX.html') + ';.', '--add-data', str(ico) + ';.',
                            '--add-data', str(ROOT / 'catindex.json.gz') + ';.',
+                           '--add-data', str(ROOT / 'updates' / 'catall.json.gz') + ';.',
                            '--add-data', str(ROOT / 'VERSION') + ';.',
                            '--distpath', str(ROOT), '--workpath', str(tmp / 'work'), '--specpath', str(tmp), str(ROOT / 'run.py')])
     shutil.rmtree(tmp, ignore_errors=True)

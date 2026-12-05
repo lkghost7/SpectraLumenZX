@@ -8,6 +8,9 @@
 import base64, http.client, json, os, ssl, struct, sys, threading, time, urllib.parse, urllib.request, zlib
 
 URL = 'https://github.com/lkghost888-a11y/zx-games/releases/download/v1/GamesZX.zip'
+ALL_URL = 'https://github.com/lkghost888-a11y/zx-games/releases/download/v2/GamesZX.zip'
+ALL_IDX_FILE = 'catall.json.gz'
+ALL_IDX_URL = 'https://raw.githubusercontent.com/lkghost7/SpectraLumenZX/main/updates/catall.json.gz'
 ROOT = 'GamesZX/'
 SECTIONS = ['Russian', 'Demo', 'Translate', 'Remix', '123'] + [chr(c) for c in range(65, 91)]
 # сводные разделы: EN — всё латинское (0–9 и A–Z), ALL — вообще всё
@@ -29,6 +32,9 @@ class Catalog:
         self.ent = None          # {section: {'games': [...], 'icons': {base: entry}}}
         self.prog = {'t': '', 'd': 0, 'n': 0}   # что сейчас качается, для показа в окне
         self.direct = None; self.direct_t = 0    # прямая ссылка на архив (GitHub переадресует на свой склад файлов)
+        self.all_idx = None                      # индекс полного архива всех релизов (v2)
+        self.all_url = ALL_URL
+        self.all_direct = None; self.all_direct_t = 0
         self.pool = []; self.plock = threading.Lock()   # открытые соединения: повторно, без новых рукопожатий
         self.ui_at = 0                           # когда окно последний раз просило картинки — фоновая докачка уступает
         os.makedirs(os.path.join(self.dir, 'games'), exist_ok=True)
@@ -540,3 +546,182 @@ class Catalog:
         self.ent = None
         os.makedirs(os.path.join(self.dir, 'games'), exist_ok=True)
         return {'ok': True}
+
+    # ---------- полный архив всех релизов (v2: GamesZX.zip, 16 702 игры) ----------
+    def _all_search_dirs(self):
+        here = os.path.dirname(os.path.abspath(__file__))
+        exe_dir = os.path.dirname(os.path.abspath(sys.argv[0]))
+        meipass = getattr(sys, '_MEIPASS', '') or ''
+        dirs = [
+            self.dir,
+            here, os.path.join(here, 'updates'), os.path.dirname(here),
+            exe_dir, os.path.join(exe_dir, 'updates'), os.path.dirname(exe_dir),
+            meipass,
+        ]
+        seen, out = set(), []
+        for d in dirs:
+            if d and d not in seen:
+                seen.add(d); out.append(d)
+        return out
+
+    def _load_all_index(self):
+        if self.all_idx is not None:
+            return self.all_idx
+        import gzip
+        for d in self._all_search_dirs():
+            p = os.path.join(d, ALL_IDX_FILE)
+            if os.path.isfile(p):
+                try:
+                    with gzip.open(p, 'rb') as f:
+                        j = json.loads(f.read().decode('utf-8'))
+                    if isinstance(j, dict) and 's' in j:
+                        self.all_idx = j
+                        if j.get('url'):
+                            self.all_url = j['url']
+                        return j
+                except Exception:
+                    continue
+        # Если рядом нет файла — скачиваем компактный индекс (~480 КБ) один раз в кэш
+        req = urllib.request.Request(ALL_IDX_URL, headers=UA)
+        with urllib.request.urlopen(req, timeout=TIMEOUT, context=_CTX) as f:
+            raw = f.read()
+        try:
+            with open(os.path.join(self.dir, ALL_IDX_FILE), 'wb') as out:
+                out.write(raw)
+        except OSError:
+            pass
+        j = json.loads(gzip.decompress(raw).decode('utf-8'))
+        self.all_idx = j
+        if j.get('url'):
+            self.all_url = j['url']
+        return j
+
+    def all_index(self):
+        j = self._load_all_index()
+        return {'ok': True, 'data': j}
+
+    def _all_local_zip(self, expected_size=0):
+        for d in self._all_search_dirs():
+            p = os.path.join(d, 'GamesZX.zip')
+            if os.path.isfile(p):
+                try:
+                    sz = os.path.getsize(p)
+                    if expected_size and sz == expected_size:
+                        return p
+                    if not expected_size and sz > 500_000_000:
+                        return p
+                except OSError:
+                    pass
+        return None
+
+    def _all_resolve(self):
+        if self.all_direct and time.time() - self.all_direct_t < 240:
+            return self.all_direct
+        url = self.all_url
+        for _ in range(6):
+            u = urllib.parse.urlsplit(url)
+            c = self._conn(u.hostname)
+            try:
+                c.request('GET', u.path + ('?' + u.query if u.query else ''), headers=dict(UA, Range='bytes=0-0'))
+                r = c.getresponse(); r.read()
+            except Exception:
+                c.close(); raise
+            if r.status in (301, 302, 303, 307, 308) and r.getheader('Location'):
+                self._give(u.hostname, c)
+                url = urllib.parse.urljoin(url, r.getheader('Location'))
+                continue
+            self._give(u.hostname, c)
+            if r.status == 404:
+                raise IOError('архив всех релизов (v2) ещё не загружен на GitHub')
+            if r.status != 206:
+                raise IOError('HTTP %d' % r.status)
+            break
+        self.all_direct, self.all_direct_t = url, time.time()
+        return url
+
+    def _all_get(self, a, b, what=''):
+        for _ in range(2):
+            try:
+                url = self._all_resolve()
+                u = urllib.parse.urlsplit(url)
+                c = self._conn(u.hostname)
+                try:
+                    c.request('GET', u.path + ('?' + u.query if u.query else ''), headers=dict(UA, Range='bytes=%d-%d' % (a, b)))
+                    r = c.getresponse()
+                    if r.status != 206:
+                        r.read(); c.close()
+                        self.all_direct = None
+                        raise IOError('HTTP %d' % r.status)
+                    buf = self._pull(r, b - a + 1, what, None)
+                    if r.will_close:
+                        c.close()
+                    else:
+                        self._give(u.hostname, c)
+                    return buf
+                except Exception:
+                    c.close(); raise
+            except IOError as e:
+                if 'ещё не загружен' in str(e):
+                    raise
+            except Exception:
+                pass
+        req = urllib.request.Request(self.all_url, headers=dict(UA, Range='bytes=%d-%d' % (a, b)))
+        try:
+            with urllib.request.urlopen(req, timeout=TIMEOUT, context=_CTX) as f:
+                return self._pull(f, b - a + 1, what, None)
+        except urllib.error.HTTPError as e:
+            if e.code == 404:
+                raise IOError('архив всех релизов (v2) ещё не загружен на GitHub')
+            raise
+
+    def all_game(self, sec, archive, offset=None, csz=None):
+        sec = str(sec or '')
+        archive = os.path.basename(str(archive or ''))
+        if not archive:
+            return {'ok': False, 'text': 'не указан файл игры'}
+        cache_dir = os.path.join(self.dir, 'games_all', self._safe(sec) or '_')
+        os.makedirs(cache_dir, exist_ok=True)
+        cp = os.path.join(cache_dir, archive)
+        if os.path.isfile(cp):
+            with open(cp, 'rb') as f:
+                return {'ok': True, 'name': archive, 'data': base64.b64encode(f.read()).decode('ascii'), 'cached': True}
+
+        j = self._load_all_index()
+        if offset is None or csz is None:
+            row = None
+            for r in j.get('s', {}).get(sec, []):
+                if r[3] == archive:
+                    row = r; break
+            if not row:
+                return {'ok': False, 'text': 'игра не найдена в индексе'}
+            offset, csz = int(row[4]), int(row[5])
+        else:
+            offset, csz = int(offset), int(csz)
+
+        loc = self._all_local_zip(int(j.get('size') or 0))
+        if loc:
+            with open(loc, 'rb') as f:
+                f.seek(offset)
+                hdr = f.read(30)
+                if hdr[:4] != b'PK\x03\x04':
+                    return {'ok': False, 'text': 'повреждён заголовок записи'}
+                meth = struct.unpack('<H', hdr[8:10])[0]
+                fn, ex = struct.unpack('<HH', hdr[26:30])
+                f.seek(offset + 30 + fn + ex)
+                raw_data = f.read(csz)
+        else:
+            raw = self._all_get(offset, offset + csz + 160, archive)
+            if raw[:4] != b'PK\x03\x04':
+                return {'ok': False, 'text': 'повреждён заголовок записи'}
+            meth = struct.unpack('<H', raw[8:10])[0]
+            fn, ex = struct.unpack('<HH', raw[26:30])
+            raw_data = raw[30 + fn + ex:30 + fn + ex + csz]
+            if len(raw_data) < csz:
+                raw_data += self._all_get(offset + 30 + fn + ex + len(raw_data), offset + 30 + fn + ex + csz - 1)
+        data = zlib.decompress(raw_data, -15) if meth == 8 else raw_data
+        try:
+            with open(cp, 'wb') as f:
+                f.write(data)
+        except OSError:
+            pass
+        return {'ok': True, 'name': archive, 'data': base64.b64encode(data).decode('ascii'), 'cached': False}

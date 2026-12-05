@@ -1,15 +1,18 @@
 "use strict";
 // ---------- Каталог игр ----------
-// Один ZIP лежит в интернете, программа читает из него куски: оглавление, иконки
-// раздела и саму игру. Всё, что скачано, остаётся в кэше на диске.
+// Основной режим (v1): ZIP с картинками, чтение по кускам (HTTP Range).
+// Режим «все релизы» (v2): полный архив 16 702 релиза таблицей (без картинок), с кнопками «Запустить» и «Скачать».
 (function () {
   const $ = s => document.querySelector(s);
   const el = (t, c, x) => { const n = document.createElement(t); if (c) n.className = c; if (x !== undefined) n.textContent = x; return n; };
   const NAMES = { Russian: 'Русские', Demo: 'Демо', Translate: 'Переводы', Remix: 'Ремиксы', '123': '0–9', EN: 'EN', ALL: 'ALL' };
+  const ORDER = ['Russian', 'Demo', 'Translate', 'Remix', '123', ...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'];
+  const EN_SECS = ['123', ...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'];
   const nice = s => NAMES[s] || s;
   const VIRT = ['EN', 'ALL'];
   const title = g => (g && g.t) || String(g && g.f || g || '').replace(/\.[^.]+$/, '').replace(/_/g, ' ').trim();
   const b64 = s => { const b = atob(s), a = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) a[i] = b.charCodeAt(i); return a; };
+  const ALL_IDX_URL = 'https://raw.githubusercontent.com/lkghost7/SpectraLumenZX/main/updates/catall.json.gz';
 
   const api = () => (window.pywebview && pywebview.api && pywebview.api.cat) ? pywebview.api : null;
   const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -39,7 +42,11 @@
   let box = null, grid = null, info = null, tabs = null, search = null, modeBtn = null, allBtn = null, cacheBtn = null;
   let secs = [], cur = '', games = [], icons = {}, cards = [], busy = false, loadTok = 0, q = '', allRel = false, total = 0;
 
-  // три вида списка: плитки · строки с маленьким значком · только названия (значок по щелчку)
+  // Данные полного архива «все релизы» (v2)
+  let allData = null, allSecs = [], allRows = [], allFiltered = [], allShown = 0, allBody = null;
+  const ALL_BATCH = 120;
+
+  // четыре вида списка (для основного каталога с картинками)
   const MODES = ['tiles', 'rows', 'blocks', 'names'];
   const MODE_TXT = { tiles: 'Плитки', rows: 'Список со значками', blocks: 'Блоки в четыре столбца', names: 'Список названий' };
   const MODE_IC = {
@@ -51,16 +58,24 @@
   const cfg = () => (window.ZXApp && ZXApp.cfg) || {};
   function mode() { const m = cfg().catMode; return MODES.includes(m) ? m : 'tiles'; }
   function setMode(m) {
+    if (allRel) return;
     cfg().catMode = m;
     try { ZXApp.save(); } catch (e) { }
     applyMode();
   }
   function applyMode() {
     const m = mode();
-    if (grid) { grid.className = 'catGrid ' + m; }
+    if (grid) { grid.className = allRel ? 'catGrid allTable' : ('catGrid ' + m); }
     if (modeBtn) {
       modeBtn.innerHTML = '<svg viewBox="0 0 24 24"><path d="' + MODE_IC[m] + '"/></svg>';
-      modeBtn.title = MODE_TXT[m] + ' · щёлкните, чтобы сменить вид';
+      modeBtn.disabled = allRel;
+      modeBtn.classList.toggle('dis', allRel);
+      modeBtn.title = allRel
+        ? 'В режиме «все релизы» переключение вида списка недоступно'
+        : (MODE_TXT[m] + ' · щёлкните, чтобы сменить вид');
+    }
+    if (cacheBtn) {
+      cacheBtn.classList.toggle('dim', allRel);
     }
     cards.forEach(c => c.classList.remove('open'));
     hidePeek();
@@ -91,6 +106,7 @@
     let id = -1, y0 = 0, top0 = 0, live = false;
     node.addEventListener('pointerdown', e => {
       if (e.button) return;
+      if (e.target && e.target.closest && e.target.closest('.catTblBtn')) return;
       id = e.pointerId; y0 = e.clientY; top0 = node.scrollTop; live = false; dragged = false;
     });
     node.addEventListener('pointermove', e => {
@@ -117,23 +133,22 @@
     back.innerHTML = '<svg viewBox="0 0 12 12"><path d="M2.5 2.5l7 7M9.5 2.5l-7 7"/></svg>';
     back.onclick = close;
     modeBtn = el('button', 'mini');
-    modeBtn.onclick = () => setMode(MODES[(MODES.indexOf(mode()) + 1) % MODES.length]);
+    modeBtn.onclick = () => { if (!allRel) setMode(MODES[(MODES.indexOf(mode()) + 1) % MODES.length]); };
     const h = el('h2', '', 'Каталог игр');
     search = el('input', 'catSearch');
     search.type = 'search'; search.placeholder = 'Поиск по названию';
-    search.oninput = () => { q = search.value.trim().toLowerCase(); filter(); };
+    search.oninput = () => { q = search.value.trim().toLowerCase(); if (allRel) filterAll(); else filter(); };
     allBtn = el('button', 'catAll' + (allRel ? ' on' : ''), 'все релизы');
-    allBtn.title = 'Показывать все издания игры, а не только первое';
-    allBtn.onclick = () => { allRel = !allRel; allBtn.className = 'catAll' + (allRel ? ' on' : ''); if (cur) pick(cur, true); };
-    // Кэш картинок: та же галочка, что в Advanced Settings. Включили — картинки и игры остаются в папке data
-    // рядом с программой, и сразу начинается тихая докачка всех картинок каталога.
+    allBtn.title = 'Полный каталог всех релизов (таблица без картинок с кнопками «Запустить» и «Скачать»)';
+    allBtn.onclick = toggleAllRel;
+    // Кэш картинок: та же галочка, что в Advanced Settings.
     const cacheOn = () => !!(window.ZXApp && ZXApp.cfg.cacheData);
     cacheBtn = el('button', 'catAll' + (cacheOn() ? ' on' : ''), 'кэш картинок');
     cacheBtn.title = 'Сохранять картинки (и скачанные игры) в папку data рядом с программой — каталог будет открываться сразу. Включено — все картинки тихо докачиваются в фоне.';
     cacheBtn.onclick = () => {
       const on = !cacheOn();
       if (window.ZXApp && ZXApp.setCache) ZXApp.setCache(on);
-      cacheBtn.className = 'catAll' + (on ? ' on' : '');
+      cacheBtn.className = 'catAll' + (on ? ' on' : '') + (allRel ? ' dim' : '');
       info.textContent = on ? 'Кэш включён: картинки сохраняются рядом с программой и докачиваются в фоне' : 'Кэш выключен: картинки хранятся до выхода из программы';
       if (on) setTimeout(() => { const p = api(); if (p) { try { p.cat({ w: 'prefetch' }); } catch (e) { } } }, 800);
     };
@@ -141,6 +156,11 @@
     tabs = el('div', 'catTabs');
     grid = el('div', 'catGrid');
     dragScroll(grid);
+    grid.addEventListener('scroll', () => {
+      if (allRel && allShown < allFiltered.length && grid.scrollTop + grid.clientHeight >= grid.scrollHeight - 700) {
+        appendAllBatch();
+      }
+    });
     info = el('div', 'catInfo');
     const top = el('div', 'catTop'); top.appendChild(head); top.appendChild(tabs);
     box.appendChild(top); box.appendChild(grid); box.appendChild(info);
@@ -149,16 +169,247 @@
   }
 
   function isOpen() { return !!box && box.classList.contains('on'); }
-
   function close() { if (box) box.classList.remove('on'); hidePeek(); loadTok++; pick2 = null; }
 
+  // ---------- режим «все релизы» (v2: индекс 16 702 игр) ----------
+  async function loadAllIndex() {
+    if (allData) return allData;
+    info.textContent = 'Загружаю индекс всех релизов…';
+    // 1) Пробуем прочитать из самой программы (локальный catall.json.gz — мгновенно)
+    let j = null;
+    if (api()) {
+      const r = await call('all_index');
+      if (r && r.ok && r.data && r.data.s) j = r.data;
+    }
+    // 2) Запасной путь (если программа ещё на старом exe или открыта в браузере): качаем компактный индекс (~480 КБ) напрямую
+    if (!j) {
+      const resp = await fetch(ALL_IDX_URL);
+      if (!resp.ok) throw new Error('HTTP ' + resp.status);
+      if (typeof DecompressionStream !== 'undefined' && resp.body) {
+        const ds = resp.body.pipeThrough(new DecompressionStream('gzip'));
+        const txt = await new Response(ds).text();
+        j = JSON.parse(txt);
+      } else {
+        throw new Error('браузер не поддерживает распаковку индекса');
+      }
+    }
+    if (!j || !j.s) throw new Error('повреждён индекс');
+    allData = j;
+    const sMap = j.s;
+    const list = [];
+    for (const name of ORDER) {
+      const n = (sMap[name] || []).length;
+      list.push({ name, n });
+    }
+    const enN = EN_SECS.reduce((acc, k) => acc + (sMap[k] || []).length, 0);
+    const allN = ORDER.reduce((acc, k) => acc + (sMap[k] || []).length, 0);
+    list.push({ name: 'EN', n: enN });
+    list.push({ name: 'ALL', n: allN });
+    allSecs = list;
+    return allData;
+  }
+
+  async function toggleAllRel() {
+    if (busy) return;
+    allRel = !allRel;
+    allBtn.className = 'catAll' + (allRel ? ' on' : '');
+    loadTok++;
+    if (io) { io.disconnect(); io = null; }
+    hidePeek();
+    applyMode();
+    if (allRel) {
+      try {
+        busy = true;
+        await loadAllIndex();
+        busy = false;
+      } catch (e) {
+        busy = false;
+        allRel = false;
+        allBtn.className = 'catAll';
+        applyMode();
+        info.textContent = 'Не получилось загрузить индекс всех релизов: ' + (e && e.message || 'нет связи');
+        return;
+      }
+      renderTabs();
+      const target = (cur && allSecs.some(s => s.name === cur && s.n > 0)) ? cur : (allSecs.find(s => s.n > 0)?.name || 'Russian');
+      pickAll(target);
+    } else {
+      if (!secs.length) {
+        info.textContent = 'Читаю список разделов…';
+        const r = await call('open');
+        if (!r || !r.ok) { info.textContent = 'Не получилось открыть каталог: ' + ((r && r.text) || 'нет связи'); return; }
+        secs = r.sections;
+      }
+      renderTabs();
+      const target = (cur && secs.some(s => s.name === cur && s.n > 0)) ? cur : (secs.find(s => s.n > 0)?.name || '');
+      if (target) pick(target, true);
+    }
+  }
+
+  function buildAllSectionRows(secName) {
+    const sMap = (allData && allData.s) || {};
+    const parts = secName === 'ALL' ? ORDER : secName === 'EN' ? EN_SECS : [secName];
+    const out = [];
+    for (const p of parts) {
+      const arr = sMap[p];
+      if (!arr) continue;
+      for (let i = 0; i < arr.length; i++) {
+        const r = arr[i]; // [title, firm_year, version, archive, offset, comp_size]
+        out.push({
+          sec: p,
+          t: r[0] || '',
+          fy: r[1] || '',
+          ver: r[2] || '',
+          f: r[3] || '',
+          o: r[4] || 0,
+          c: r[5] || 0,
+          key: ((r[0] || '') + ' ' + (r[1] || '') + ' ' + (r[2] || '') + ' ' + (r[3] || '')).toLowerCase()
+        });
+      }
+    }
+    return out;
+  }
+
+  function pickAll(name) {
+    cur = name;
+    renderTabs();
+    allRows = buildAllSectionRows(name);
+    filterAll();
+  }
+
+  function filterAll() {
+    if (!allRel) return;
+    allFiltered = q ? allRows.filter(r => r.key.includes(q)) : allRows;
+    grid.innerHTML = '';
+    grid.scrollTop = 0;
+    allShown = 0;
+    const wrap = el('div', 'catTbl');
+    const hdr = el('div', 'catTblRow catTblHead');
+    hdr.appendChild(el('div', 'catTblTitle', 'Игра'));
+    hdr.appendChild(el('div', 'catTblFirm', 'Фирма / Год'));
+    hdr.appendChild(el('div', 'catTblVer', 'Версия'));
+    hdr.appendChild(el('div', 'catTblSz', 'КБ'));
+    hdr.appendChild(el('div', 'catTblActs', ''));
+    wrap.appendChild(hdr);
+    allBody = el('div', 'catTblBody');
+    wrap.appendChild(allBody);
+    grid.appendChild(wrap);
+    if (!allFiltered.length) {
+      allBody.appendChild(el('div', 'catTblEmpty', 'Ничего не найдено'));
+    } else {
+      appendAllBatch();
+    }
+    updateAllStatus();
+  }
+
+  function updateAllStatus() {
+    if (!info) return;
+    if (q) info.textContent = 'Найдено: ' + allFiltered.length + ' из ' + allRows.length + ' · все релизы';
+    else info.textContent = allRows.length + ' игр · все релизы (архив ' + (allData && allData.count ? allData.count : allRows.length) + ')';
+  }
+
+  function appendAllBatch() {
+    if (!allBody || allShown >= allFiltered.length) return;
+    const fr = document.createDocumentFragment();
+    const end = Math.min(allFiltered.length, allShown + ALL_BATCH);
+    for (let i = allShown; i < end; i++) {
+      const r = allFiltered[i];
+      const row = el('div', 'catTblRow' + (i & 1 ? ' odd' : ''));
+      const cTitle = el('div', 'catTblTitle', r.t);
+      cTitle.title = r.t + '\n' + r.f;
+      const cFirm = el('div', 'catTblFirm', r.fy);
+      const cVer = el('div', 'catTblVer', r.ver);
+      const kb = Math.max(1, Math.round(r.c / 1024));
+      const cSz = el('div', 'catTblSz', String(kb));
+      const acts = el('div', 'catTblActs');
+
+      const bPlay = el('button', 'catTblBtn play', 'Запустить');
+      bPlay.title = 'Запустить игру сразу в эмуляторе (' + r.f + ')';
+      bPlay.onclick = ev => { ev.stopPropagation(); playAll(r, bPlay, row); };
+
+      const bDl = el('button', 'catTblBtn dl', 'Скачать');
+      bDl.title = 'Скачать архив игры (' + r.f + ')';
+      bDl.onclick = ev => { ev.stopPropagation(); downloadAll(r, bDl, row); };
+
+      acts.appendChild(bPlay);
+      acts.appendChild(bDl);
+      row.appendChild(cTitle);
+      row.appendChild(cFirm);
+      row.appendChild(cVer);
+      row.appendChild(cSz);
+      row.appendChild(acts);
+      fr.appendChild(row);
+    }
+    allBody.appendChild(fr);
+    allShown = end;
+  }
+
+  async function fetchAllEntry(r) {
+    const res = await call('all_game', r.sec, r.f, r.o, r.c);
+    if (res && res.ok) return res;
+    if (res && /неизвестный запрос/i.test(String(res.text || ''))) {
+      return { ok: false, text: 'для запуска и скачивания из полного архива обновите SpectraLumenZX.exe' };
+    }
+    return res || { ok: false, text: 'нет связи' };
+  }
+
+  async function playAll(r, btn, row) {
+    if (busy) return;
+    busy = true; row.classList.add('wait'); btn.disabled = true;
+    info.textContent = 'Загружаю ' + r.t + '…';
+    const res = await fetchAllEntry(r);
+    busy = false; row.classList.remove('wait'); btn.disabled = false;
+    if (!res || !res.ok) { info.textContent = 'Не загрузилось: ' + ((res && res.text) || 'нет связи'); return; }
+    close();
+    try { window.ZXApp.openFile(res.name, b64(res.data)); } catch (e) { console.error(e); }
+  }
+
+  async function downloadAll(r, btn, row) {
+    if (busy) return;
+    busy = true; row.classList.add('wait'); btn.disabled = true;
+    info.textContent = 'Скачиваю ' + r.f + '…';
+    const res = await fetchAllEntry(r);
+    busy = false; row.classList.remove('wait'); btn.disabled = false;
+    if (!res || !res.ok) { info.textContent = 'Не скачалось: ' + ((res && res.text) || 'нет связи'); return; }
+    const p = api();
+    if (p && p.cat_save) {
+      const sv = await p.cat_save(res.name, res.data);
+      if (sv && sv.ok) {
+        info.textContent = 'Сохранено: ' + sv.path;
+        try { if (window.ZXNetApi && ZXNetApi.toast) ZXNetApi.toast('Сохранено: ' + res.name); } catch (e) { }
+      } else if (sv && sv.cancel) {
+        updateAllStatus();
+      } else {
+        info.textContent = 'Не сохранилось: ' + ((sv && sv.text) || 'ошибка');
+      }
+      return;
+    }
+    // Запасной путь через браузерный download
+    try {
+      const bytes = b64(res.data);
+      const url = URL.createObjectURL(new Blob([bytes], { type: 'application/zip' }));
+      const a = document.createElement('a'); a.href = url; a.download = res.name;
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 4000);
+      info.textContent = 'Скачано: ' + res.name;
+    } catch (e) {
+      info.textContent = 'Не получилось сохранить файл';
+    }
+  }
+
+  // ---------- открытие каталога ----------
   let pick2 = null;
   async function open(opts) {
     pick2 = (opts && opts.pick) || null;
     if (!box) build();
     box.classList.add('on');
-    if (cacheBtn) cacheBtn.className = 'catAll' + (window.ZXApp && ZXApp.cfg.cacheData ? ' on' : '');   // могли поменять в настройках
+    if (cacheBtn) cacheBtn.className = 'catAll' + (window.ZXApp && ZXApp.cfg.cacheData ? ' on' : '') + (allRel ? ' dim' : '');
     search.value = q;                  // поиск сохраняется между открытиями
+    if (allRel) {
+      if (allData) { renderTabs(); filterAll(); return; }
+      try { await loadAllIndex(); renderTabs(); pickAll(cur || 'Russian'); } catch (e) { info.textContent = 'Ошибка индекса: ' + (e && e.message || ''); }
+      return;
+    }
     if (secs.length) filter();
     if (!secs.length) {
       info.textContent = 'Читаю список разделов…';
@@ -173,16 +424,18 @@
 
   function renderTabs() {
     tabs.innerHTML = '';
-    for (const s of secs) {
+    const list = allRel ? allSecs : secs;
+    for (const s of list) {
       const b = el('button', 'catTab' + (s.n ? '' : ' empty') + (s.name === cur ? ' on' : '') + (VIRT.includes(s.name) ? ' big' : ''), nice(s.name));
       b.title = s.n ? (s.n + ' игр') : 'раздел пока пустой';
       if (s.name === 'EN') b.title = s.n ? 'Все латинские разделы: 0–9 и A–Z · ' + s.n + ' игр' : 'раздел пока пустой';
       if (s.name === 'ALL') b.title = s.n ? 'Все игры каталога · ' + s.n : 'раздел пока пустой';
-      if (s.n) b.onclick = () => pick(s.name); else b.disabled = true;
+      if (s.n) b.onclick = () => (allRel ? pickAll(s.name) : pick(s.name)); else b.disabled = true;
       tabs.appendChild(b);
     }
   }
 
+  // ---------- основной режим v1 (с картинками) ----------
   async function pick(name, force) {
     if (busy) return;
     cur = name; renderTabs();
@@ -190,7 +443,7 @@
     grid.innerHTML = ''; cards = []; icons = {}; seen.clear(); flight = 0; if (io) io.disconnect(); hidePeek();
     info.textContent = 'Читаю список игр…';
     busy = true;
-    const r = await call('games', name, allRel);
+    const r = await call('games', name, false);
     busy = false;
     if (tok !== loadTok) return;
     if (!r || !r.ok) { info.textContent = 'Не получилось: ' + ((r && r.text) || 'нет связи'); return; }
@@ -231,10 +484,6 @@
     if (q) filter();
   }
 
-  // Картинки — маленькими порциями (по CH), несколько запросов параллельно (PAR).
-  // Сначала то, что сейчас видно на экране (сверху вниз), потом — ближайшее к нему, расходясь вверх и вниз.
-  // Каждая картинка показывается сразу, как пришла (с диска — мгновенно, из сети — по мере скачивания).
-  // Прокрутили — следующая порция берётся уже с нового места. Переключили раздел — старые запросы не мешают.
   const CH = 12, PAR = 3;
   let state = null, seen = new Set(), io = null, flight = 0, got = 0, byKey = {}, center = 0;
 
@@ -252,13 +501,13 @@
 
   function nextChunk() {
     const out = [];
-    const vis = [...seen].filter(i => !state[i]).sort((a, b) => a - b);      // видимые — сверху вниз
+    const vis = [...seen].filter(i => !state[i]).sort((a, b) => a - b);
     for (const i of vis) { out.push(i); if (out.length >= CH) return out; }
     if (seen.size) { let m = 0; for (const i of seen) m += i; center = Math.round(m / seen.size); }
-    for (let d = 0; d < cards.length && out.length < CH; d++) {              // дальше — расходимся от экрана
+    for (let d = 0; d < cards.length && out.length < CH; d++) {
       for (const i of [center + d, center - d - 1]) {
         if (i < 0 || i >= cards.length || state[i] || out.includes(i)) continue;
-        if (cards[i].style.display === 'none') continue;                      // скрытые поиском — в последнюю очередь
+        if (cards[i].style.display === 'none') continue;
         out.push(i); if (out.length >= CH) break;
       }
     }
@@ -284,10 +533,10 @@
       if (!ch.length) break;
       for (const i of ch) { state[i] = 1; cards[i].classList.add('ld'); }
       flight++;
-      call('icons2', cur, ch, null, allRel, (k, u) => put(tok, k, u)).then(r => {
-        if (tok !== loadTok) return;                 // раздел уже другой — его счётчики не трогаем
+      call('icons2', cur, ch, null, false, (k, u) => put(tok, k, u)).then(r => {
+        if (tok !== loadTok) return;
         flight--;
-        for (const i of ch) if (state[i] === 1) {    // ответ пришёл, а картинки нет — значит, её нет; ошибка — попробуем позже
+        for (const i of ch) if (state[i] === 1) {
           cards[i].classList.remove('ld');
           if (r && r.ok) { state[i] = 2; got++; cards[i]._pic.classList.add('nopic'); }
           else state[i] = 0;
@@ -306,7 +555,7 @@
                                : countTxt() + ' · щёлкните, чтобы запустить';
   }
 
-  function countTxt() { return games.length + ' игр' + (!allRel && total > games.length ? ' · свёрнуто изданий: ' + (total - games.length) : ''); }
+  function countTxt() { return games.length + ' игр' + (total > games.length ? ' · свёрнуто изданий: ' + (total - games.length) : ''); }
 
   function filter() {
     let n = 0;
@@ -326,8 +575,6 @@
     try { window.ZXApp.openFile(r.name, b64(r.data)); } catch (e) { console.error(e); }
   }
 
-  // Через полминуты после запуска тихо докачиваем остальные картинки,
-  // чтобы потом каталог открывался мгновенно. Игры не трогаем — они качаются по щелчку.
   setTimeout(() => { const p = api(); if (p) { try { p.cat({ w: 'prefetch' }); } catch (e) { } } }, 30000);
 
   async function fetchGame(sec, file) {
