@@ -1,0 +1,1930 @@
+"use strict";
+// ---------- Игра вдвоём по сети ----------
+// Эмулятор работает у обоих, по сети идут только нажатия: кадры считаются строго
+// по очереди, поэтому обе машины идут такт в такт. Игры для сети вшиты в программу.
+(function () {
+  const APP_ID = 'dfbc98d5-0a90-44ba-acbc-b65e72744719';
+  const REGION = 'eu';
+  const PROTO = 9;
+  const EV = { IN: 1, LOBBY: 2, START: 3, HASH: 4, STATE: 5, BYE: 6, PING: 7, PONG: 8, NEED: 9, REDO: 10, RESET: 11, READY: 12, OVER: 13, SIG: 14, NOP2P: 15,
+    CHAT: 16, PAUSE: 17, RST: 18, GONE: 19 };
+  // Ревизия сетевого протокола: чат, общая пауза и рестарт с согласия второго. Входит в номер комнаты,
+  // чтобы старые версии не видели новых комнат (у них пауза не работает, игра бы встала).
+  const NET_REV = 4;            // 3: частота процессора хоста в START; 4: комнаты на троих (места, GONE)
+  // Нажатия и пинг — по быстрому каналу WebRTC (без повторов, без очереди: потерю закроет NEED), остальное — по надёжному.
+  const FAST = new Set([EV.IN, EV.PING, EV.PONG, EV.NEED]);
+  // ---------- способ связи ----------
+  // rtc — сервер Photon только знакомит, игра идёт напрямую (если прямой путь не нашёлся — через Photon);
+  // photon — всё через Photon; ip — свой сервер у хоста, гость вводит адрес.
+  const MODES = [
+    { k: 'rtc', t: 'WebRTC', s: 'напрямую', n: 'Сервер Photon только знакомит игроков и отключается, игра идёт напрямую. Не соединились напрямую — игры не будет (тогда Photon или По IP).' },
+    { k: 'photon', t: 'Photon', s: 'через сервер', n: 'Всё через сервер Photon (Европа), как было раньше.' },
+    { k: 'ip', t: 'По IP', s: 'свой сервер', n: 'Хост открывает игру у себя, гость вводит его IP-адрес. Нужен «белый» IP и открытый порт.' },
+    { k: 'steam', t: 'Steam', s: 'позже', off: 'Будет позже' },
+    { k: 'epic', t: 'Epic', s: 'позже', off: 'Будет позже' }
+  ];
+  const IP_PORT = 47800;
+  const lsGet = (k, d) => { try { return localStorage.getItem(k) || d; } catch (e) { return d; } };
+  const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch (e) { } };
+  let netMode = lsGet('zx.netmode', 'rtc'); if (!MODES.some(m => m.k === netMode && !m.off)) netMode = 'rtc';
+  let ipRole = '', ipAddr = lsGet('zx.netip', ''), ipInfo = null, ipPoll = 0, modeMenu = null;
+  const pyNet = () => window.pywebview && window.pywebview.api && window.pywebview.api.net;
+  let link = null, rtcTries = 0, rtcNext = 0, rtcNote = '', peerOff = false, early = [];
+  // p2p — прямой канал открылся и от Photon мы отключились: дальше всё только напрямую, запасного пути нет
+  let p2p = false, p2pLostAt = 0, roomAt = 0;
+  const RTC_TRIES = 2, RTC_WAIT = 30000;     // две попытки по 10 с; гость ждёт не дольше 30 с
+  const OP_JOIN = 226, OP_CREATE = 227;
+  const CHUNK = 8000;              // состояние после расхождения — кусками по 8 КБ
+  const TTL = 20000;               // столько сервер держит место выпавшего игрока (можно вернуться)
+  const RECONN_MS = 18000;         // столько пытаемся переподключиться сами
+  const DEV = { kempston: 'Kempston', sinclair1: 'Sinclair 1', sinclair2: 'Sinclair 2', cursor: 'Cursor', qaop: 'QAOP' };
+  const DEVS = Object.keys(DEV);
+
+  const $ = s => document.querySelector(s);
+  const el = (t, c, x) => { const n = document.createElement(t); if (c) n.className = c; if (x !== undefined) n.textContent = x; return n; };
+  const api = () => window.ZXNetApi;
+  const unb64 = s => { const b = atob(s), a = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) a[i] = b.charCodeAt(i); return a; };
+  // Plus: улучшенные игры, у которых есть режим вдвоём (plus.js, PLUS_PROFILES[].coop). Своя вкладка «Plus».
+  // Свой roomVersion (PROTO + 2): несовместим со старыми v53/v54, но все 283 обычные игры остаются совместимыми.
+  const PLUSNET = typeof PLUS_PROFILES === 'undefined' ? [] : PLUS_PROFILES.filter(p => p.coop).map(p => ({
+    id: 'plus_' + p.id, t: p.title + ' Plus', n: p.year + ' · вдвоём, Plus: без тормозов и плавно', plus: p.id,
+    roomVersion: PROTO + 5,
+    ic: (typeof PLUS_DATA !== 'undefined' && PLUS_DATA[p.id + '_pic']) || '' }));
+  const gameById = id => NETGAMES.find(g => g.id === id) || PLUSNET.find(g => g.id === id);
+  const roomVersion = game => (game.roomVersion ?? PROTO) * 100 + NET_REV;
+  // Особенности игр. Игроки всегда «Kempston»: по сети идут логические кнопки (вверх, вниз, влево, вправо, огонь, турбо),
+  // а a/b — какие устройства игра на самом деле читает у игрока 1 и 2 (в них кнопки и превращаются).
+  // alt — клавиша, которую получает игра, когда игрок жмёт пробел (или кнопку B геймпада), у каждого своя.
+  // Меню игры проходить не нужно: игра стартует с готового снимка NETREADY (tools_netready.js), где выбор уже сделан.
+  // over(peek) проверяет состояние игры в памяти после кадра.
+  // Проигрыш замечают обе машины на одном и том же кадре (состояние одинаковое) — игра сразу возвращается к первому кадру.
+  const PROFILE = {
+    // Exolon Plus вдвоём: первый — Kempston, второй — Sinclair 1 (его кнопки видит только второй герой). Жизни общие.
+    plus_exolon: { a: 'kempston', b: 'sinclair1', over: peek => peek(0x8E7A) === 0 },
+    // R-Type Plus вдвоём: первый — Kempston (+Пробел капсула Force), второй — Sinclair 1 (+M капсула Force). Жизни общие.
+    plus_rtype: { a: 'kempston', b: 'sinclair1', alt: ['SPACE', 'M'], altLabel: 'капсула Force', over: peek => peek(0x7AA0) === 0 && peek(0x7A8D) > 0 },
+    // Nether Earth Plus PvP: Хост — Люди (левая сторона), Гость — Инопланетяне (правая сторона, вместо ИИ). Раздельные камеры и меню.
+    plus_nether: { a: 'kempston', b: 'sinclair1', alt: ['SPACE', 'M'], altLabel: 'подменю / выход / выстрел', over: peek => (peek(0xFD3A) === 0 || peek(0xFD42) === 0) && peek(0xFD60) >= 35 },
+    // Чёрный Ворон Plus PvP: Хост — Люди (восток), Гость — Кунги (северо-запад, вместо ИИ). Раздельные камеры, туман и миникарта.
+    plus_raven: { a: 'kempston', b: 'sinclair1', alt: ['SPACE', 'M'], altLabel: 'меню / стройка / отмена', over: peek => peek(0x7A66) > 0 && peek(0x7A65) >= 70 },
+    barbarian: { a: 'sinclair1', b: 'sinclair2', rawKeys: true },
+    xecutor: { a: 'sinclair1', b: 'sinclair2', rawKeys: true, over: peek => peek(0xD733) === 82 },
+    ikari: { a: 'kempston', b: 'sinclair1', rawKeys: true, alt: ['Z', 'M'], over: peek => [74, 26, 10].includes(peek(0xE53E)) },
+    targetrenegade: {
+      a: 'kempston', b: 'sinclair2', rawKeys: true,
+      // В 128K оба счётчика жизней лежат в странице 0, даже когда в $C000 подключена другая страница.
+      over: peek => peek(0xF935, 0) === 0 && peek(0xF936, 0) === 0
+    },
+    batty: { a: 'cursor', b: 'sinclair2' },
+    basketmaster: { a: 'kempston', b: ['0', 'O', 'H', 'J', 'M'] },
+    zybex: { a: 'sinclair1', b: ['I', 'M', 'J', 'K', 'O'] },
+    doubledragon2: { a: 'kempston', b: 'sinclair1' },
+    doubledragon: { a: 'kempston', b: 'sinclair1', alt: ['CAPS', 'CAPS'], altLabel: 'загрузить миссию' },
+    goldenaxe: { a: 'kempston', b: 'sinclair2', alt: ['Z', 'M'], altLabel: 'магия' },
+    silkworm: { a: 'kempston', b: 'sinclair2' },
+    turtles: { a: ['A', 'Z', 'X', 'C', 'V'], b: 'sinclair1' },
+    victoryroad: { a: 'kempston', b: 'sinclair1', alt: ['Z', 'M'] },
+    xeno: { a: ['Q', 'A', 'O', 'P', 'M'], b: ['T', 'G', 'F', 'H', 'Y'] }
+  };
+  const devsOf = id => PROFILE[id] || gameById(id)?.controls || { a: 'kempston', b: 'sinclair1' };
+  // В новых профилях игрок может нажимать только кнопки своего джойстика и своё дополнительное действие.
+  function gameInput(inp, key, rawKeys, extraKeys) {
+    if (!Array.isArray(inp) || (rawKeys && !key)) return inp;
+    const out = rawKeys ? inp.slice() : [inp[0], 0, 0, 0, 0, 0, 0, 0, 0];
+    if (!rawKeys && extraKeys) {
+      for (const name of extraKeys) {
+        const button = api().key(name);
+        const row = ((button / 5) | 0) + 1, mask = 1 << (button % 5);
+        out[row] |= inp[row] & mask;
+      }
+    }
+    if (!key) return out;
+    const sp = api().key('SPACE'), row = ((sp / 5) | 0) + 1, mask = 1 << (sp % 5);
+    if (inp[row] & mask) {
+      const button = api().key(key);
+      out[row] &= ~mask;
+      out[((button / 5) | 0) + 1] |= 1 << (button % 5);
+    }
+    return out;
+  }
+  let staged = false, gen = 0, rst = null, goBox = null, joinT = 0;
+  const others = () => { try { return (lbc && lbc.isJoinedToRoom() ? lbc.myRoomActorCount() : 1) - 1; } catch (e) { return 0; } };
+
+  // ---------- состояние ----------
+  let lbc = null, host = false, code = '', st = 'pick', rooms = [];
+  let nick = '', pick = null, pwd = '', myDev = 'kempston', myReady = false;
+  let peer = { nick: '', dev: 'sinclair1', ready: false, here: false };
+  let devA = 'kempston', devB = 'sinclair1', delay = 4, lobbyPing = null, askExit = false;
+  let frame = 0, mine = [], theirs = [], started = false;
+  let stalls = 0, ping = 0, pingAt = 0, desync = false, acc = 0, rxState = null;
+  let box = null, log = null, pendingJoin = null, lastErr = '';
+  let catalogScroll = 0;
+  let catalogLetter = 'ALL';
+  let catalogQuery = '';
+  const letters = ['ALL', ...'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'Plus'];
+  const catalog = [...NETGAMES].sort((a, b) => a.t.localeCompare(b.t, 'en', {numeric: true, sensitivity: 'base'}));
+  const firstLetter = game => game.t.normalize('NFD')[0].toUpperCase();
+  const normSearch = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  function filteredGames() {
+    const q = normSearch(catalogQuery.trim());
+    if (!q) {
+      if (catalogLetter === 'Plus') return PLUSNET;
+      if (catalogLetter === 'ALL') return catalog;
+      return catalog.filter(g => firstLetter(g) === catalogLetter);
+    }
+    const tokens = q.split(/\s+/).filter(Boolean);
+    const pool = catalogLetter === 'Plus' ? PLUSNET : [...catalog, ...PLUSNET];
+    const hits = [];
+    for (const g of pool) {
+      const title = normSearch(g.t);
+      const hay = title + ' ' + normSearch(g.id) + ' ' + normSearch(g.n);
+      if (!tokens.every(t => hay.includes(t))) continue;
+      let rank = 3;
+      if (title.startsWith(q)) rank = 0;
+      else if (title.split(/[\s\-:._/]+/).some(w => w.startsWith(q))) rank = 1;
+      else if (title.includes(q)) rank = 2;
+      hits.push({ g, rank });
+    }
+    hits.sort((a, b) => a.rank - b.rank || a.g.t.localeCompare(b.g.t, 'en', { numeric: true, sensitivity: 'base' }));
+    return hits.map(x => x.g);
+  }
+  // Эти шесть раньше не были объявлены: весь скрипт идёт в строгом режиме ("use strict" из app.js),
+  // поэтому begin() падал на первом же присваивании — окно оставалось сверху, игра по сети не шла.
+  let nextIn = 0, syncing = false, waitSince = 0, peerHash = {}, stallWin = 0, tuneAt = 0;
+  // для журнала: сколько кадров игры и сколько отрисовок окна за последние 10 с, и сколько уже ждём второго
+  let perfAt = 0, perfN = 0, perfT = 0, perfLogAt = -1e9, stallStart = 0, stallLogged = false;
+  // Пауза в сети: pauseAt — кадр, на котором обе машины встанут (свои нажатия дальше него не пишем,
+  // поэтому второй тоже не может уйти дальше). pausedBy: 0 — хост, 1 — второй игрок. rstAsk — запрос рестарта.
+  let pauseAt = -1, pausedBy = -1, rstAsk = null, pzBtn = null;
+  // Частота процессора в сети: выбирает хост в комнате (множитель 1…2 = 3.5…7 МГц), у второго подтягивается сама.
+  // шаг ×0.05, как у ползунка частоты внизу окна: ×1.00 … ×2.00 = 3.5 … 7 МГц
+  const cpuOk = k => { k = +k; return k >= 1 && k <= 2 ? Math.round(k * 20) / 20 : 1; };
+  const mhz = k => (3.5 * k).toFixed(2).replace(/0$/, '').replace(/\.0$/, '');
+  const cpuLabel = k => (k > 1 ? '×' + k.toFixed(2).replace(/0$/, '') + ' · ' : '') + mhz(k) + ' МГц';
+  let cpuDrag = false, renderLater = false;           // пока хост тянет ползунок, окно комнаты не перерисовываем
+  // ---------- игра на троих (пока Grand Prix Simulator 2: game.players === 3) ----------
+  // Комната на троих всегда идёт через сервер (Photon или свой «По IP»): он сам рассылает сообщения каждого
+  // остальным двоим. Прямой WebRTC здесь не открываем — он рассчитан на пару. Игра вдвоём идёт прежним путём.
+  // Места: 0 — хост, 1 и 2 — гости по порядку входа. Стартовать можно вдвоём (третьей машиной едет компьютер) или втроём.
+  const P3 = () => !!(pick && pick.players === 3);
+  const ZERO = [0, 0, 0, 0, 0, 0, 0, 0, 0];
+  let roster = [];           // хост: гости в комнате [{u, n, a}]; гость — то же, по сообщению хоста
+  let hostA = 0, lobbyNp = 2;  // гость: номер хоста на сервере; сколько игроков сейчас в комнате
+  let np = 2, mySlot = 0, slotU = [], slotA = [], devC = 'kempston';   // в игре: число игроков, моё место, кто на каком месте
+  let tin = {};              // нажатия других мест: место → массив по кадрам
+  let goneAt = {};           // место → кадр, с которого машина выпавшего стоит (нажатия нулевые)
+  let rxMax = {};            // хост: до какого кадра дошли нажатия каждого места
+  let rstVotes = null;       // хост: кто согласился начать заново (на троих)
+  const G3 = () => P3() && started;                    // идёт игра в комнате на троих (2 или 3 игрока)
+  const myActorNr = () => { try { return lbc.myActor().actorNr | 0; } catch (e) { return 0; } };
+  const slotName = s => s === 0 ? 'Хост' : s === 1 ? 'Второй игрок' : 'Третий игрок';
+  const rosterNp = () => Math.min(3, 1 + roster.length);
+  let netCpuSel = cpuOk(lsGet('zx.netcpu', '1')), hostCpu = 1, startK = 1;
+  const roomK = () => host ? netCpuSel : hostCpu;
+  // Темп Plus-игры в сети (−30…+30%): выбирает хост в комнате до старта, гость получает его в LOBBY и START (в игре менять нельзя).
+  const plusTempoOk = v => { v = Math.round(+v); return isFinite(v) ? Math.max(-30, Math.min(30, v)) : 0; };
+  const plusTempoSpeed = v => 1 + plusTempoOk(v) / 100;
+  const plusTempoPct = v => (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(v) + '%';
+  const plusTempoLabel = v => plusTempoPct(v) + ' · ×' + plusTempoSpeed(v).toFixed(2);
+  let netPlusTempo = 0, hostPlusTempo = 0, startPlusTempo = 0;
+  const roomPlusTempo = useStart => plusTempoOk(useStart ? startPlusTempo : (host ? netPlusTempo : hostPlusTempo));
+  // Чат комнаты: у каждого свой цвет по месту — хост красный, второй зелёный, третий фиолетовый.
+  const CHAT_COLORS = ['#ff5b5b', '#3fd97f', '#b47cff'];
+  let chatLog = [], chatEl = null, chatList = null, chatInp = null, chatSide = null;
+  // Системные сообщения (вошёл, вышел, пауза…) в чате — по галочке, у каждого игрока своя; по умолчанию скрыты.
+  let chatSysOn = lsGet('zx.chatsys', '0') === '1';
+  let hud = null, hudTxt = null, hudAt = 0, askBox = null, hudKind = null, hudPing = null, pings = [], pingShown = 0;
+  let reconn = 0, reconnTry = 0, peerAway = 0, needAt = 0;   // переподключение, «второй выпал», запрос пропавших нажатий
+  // mode: '' — всё хорошо; 'down' — связь потеряна, сами вернуться не смогли; 'redo' — перезаходим заново
+  let mode = '', redoUntil = 0, redoT = 0, redoW = 0, peerBye = false, peerGoneAt = 0, dropBox = null, waitStart = false;
+  // Свой userId на время работы программы: по нему новое соединение возвращается на своё место в комнате.
+  const uid = 'zx-' + Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
+
+  function makeNick() {
+    try { const s = localStorage.getItem('zx.nick'); if (s) return s; } catch (e) { }
+    return 'Игрок#' + String(Math.floor(1000 + Math.random() * 9000));
+  }
+  const saveNick = () => { try { localStorage.setItem('zx.nick', nick); } catch (e) { } };
+  const hash4 = s => { let h = 7; for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0; return String(h % 100000); };
+
+  function say(t) { if (log) log.textContent = t || ''; }
+  // журнал сети для разбора проблем: ZXNet.log() в консоли (последние 200 строк)
+  const jl = [];
+  const J = (...a) => { jl.push((performance.now() / 1000).toFixed(2) + ' ' + a.join(' ')); if (jl.length > 200) jl.shift(); };
+  // Сетевые беды — в журнал сбоев (crash.log рядом с программой); с хвостом журнала связи, если просят.
+  const NLOG = (msg, tail) => {
+    try { if (window.ZXLog) ZXLog('Сеть', msg + ' [' + netMode + (host ? ', хост' : ', гость') + (pick ? ', ' + pick.id : '') + ', пинг ' + ping + ', задержка ' + delay + ']' + (tail ? '\n  ' + jl.slice(-30).join('\n  ') : '')); } catch (e) { }
+  };
+
+  // ---------- связь ----------
+  // адрес своего сервера в режиме «По IP»: хост — к себе, гость — к введённому адресу
+  function ipUrl() {
+    if (ipRole === 'host') return 'ws://127.0.0.1:' + ((ipInfo && ipInfo.port) || IP_PORT);
+    if (ipRole === 'guest' && ipAddr) {
+      let a = ipAddr.trim().replace(/^(wss?|https?):\/\//i, '').replace(/\/.*$/, '');
+      if (/^\[.*\]:\d+$/.test(a) || /^[^:]+:\d+$/.test(a)) return 'ws://' + a;     // порт указан
+      if (a.includes(':') && !a.startsWith('[')) a = '[' + a + ']';                 // IPv6 без порта
+      return 'ws://' + a + ':' + IP_PORT;
+    }
+    return '';
+  }
+  const ST = () => (lbc instanceof ZXWsClient || (!lbc && netMode === 'ip')) ? ZXWsClient.State
+    : window.Photon ? window.Photon.LoadBalancing.LoadBalancingClient.State : ZXWsClient.State;
+  function connect(then, quiet) {
+    if (netMode === 'ip') {
+      const url = ipUrl();
+      if (!url) { say('Выберите: «Я хост» или «Ввести IP-адрес».'); return; }
+      if (lbc && lbc.isConnectedToMaster && lbc.isConnectedToMaster()) { then(); return; }
+      if (!quiet) say(ipRole === 'host' ? 'Подключаюсь к своему серверу…' : 'Соединяюсь с ' + url.slice(5) + '…');
+      lbc = new ZXWsClient(url);
+    } else {
+    const P = window.Photon;
+    if (!P) { say('Сетевой модуль не загрузился.'); return; }
+    if (lbc && lbc.isConnectedToMaster && lbc.isConnectedToMaster()) { then(); return; }
+    if (!quiet) say('Соединяюсь с сервером…');
+    lbc = new P.LoadBalancing.LoadBalancingClient(P.ConnectionProtocol.Wss, APP_ID, '1.0');
+    }
+    try { lbc.setUserId(uid); } catch (e) { }
+    lbc.__born = performance.now();
+    lbc.onOperationResponse = (err, msg, op) => {
+      if (err && mode === 'redo' && (op === OP_JOIN || op === OP_CREATE)) redoFail(err, msg);
+      else if (err && op === OP_JOIN && st === 'wait' && !host) notFound();      // комнаты уже нет
+    };
+    const S = ST();
+    let done = false;
+    lbc.onError = (c, m) => { lastErr = (m || '') + ' [' + c + ']'; if (st !== 'pick') say('Ошибка связи: ' + lastErr); };   // в списке комнат связь восстановится сама
+    lbc.onStateChange = s => {
+      J('photon', s, 'st=' + st, 'started=' + started);
+      setTimeout(netStatus, 0);
+      if ((s === S.JoinedLobby || s === S.ConnectedToMaster) && !done) { done = true; then(); }
+      if (s === S.Error && st !== 'pick') say(netMode === 'ip' ? 'Не получилось соединиться с сервером хоста.' : 'Не получилось соединиться с сервером Photon.');
+      // Во время игры связь пропала — не сдаёмся: переподключаемся и возвращаемся в ту же комнату.
+      if (mode === 'redo') return;                        // перезаход ведёт свой обработчик
+      // Во время игры связь пропала — не сдаёмся. Прямой канал жив — то же и между играми (экран «НАЧАТЬ», лобби).
+      if ((s === S.Disconnected || s === S.Error) && (started || keepDirect())) { if (mode !== 'down') startReconn(); return; }
+      if (s === S.Joined && reconn) { reconnOk(); return; }
+      if (s === S.Disconnected && st !== 'pick') lost(lastErr ? ' (' + lastErr + ')' : '');
+    };
+    lbc.onRoomListUpdate = () => { rooms = lbc.availableRooms ? lbc.availableRooms() : []; if (st === 'pick') updRooms(); };
+    lbc.onJoinRoom = () => {
+      if (mode === 'redo') { redoJoined(); return; }
+      if (started) { if (reconn) reconnOk(); return; }   // вернулись в ту же комнату посреди игры
+      st = 'lobby'; myReady = false; roomAt = performance.now();
+      chatReset(); chatSys(host ? 'Комната ' + code + ' создана — ждём второго игрока' : 'Вы вошли в комнату ' + code);
+      if (!host) { hostCpu = 1; hostPlusTempo = 0; }
+      else if (pick && pick.plus) netPlusTempo = plusTempoOk(lsGet('zx.plusTempo.' + pick.plus, '0'));
+      if (!host) myDev = DEVS[0];        // уточним, когда узнаем выбор хозяина
+      peer = { nick: '', dev: 'sinclair1', ready: false, here: false };
+      if (!host) { const r = lbc.myRoom(); const g = r.getCustomProperty('g'); if (g) pick = gameById(g); }
+      stage(); sendLobby(); say(''); render(); lobbyPingLoop();
+    };
+    lbc.onActorJoin = a => { if (a && lbc.myActor && a.actorNr === lbc.myActor().actorNr) return;
+      if (P3()) { if (host) sendLobby(); if (!started) render(); return; }   // на троих: новичка опишет его LOBBY
+      if (started) {                                   // второй вернулся после обрыва
+        peerAway = 0; peerGoneAt = 0; needAt = 0; peerOff = false; showDrop();
+        if (waitStart && host) { sendStart(); return; }
+        send(EV.NEED, { f: frame }); return;
+      }
+      sendLobby(); render(); };
+    // второй выпал (связь), но сервер держит его место TTL мс: в игре ждём, в лобби считаем, что ушёл
+    lbc.onActorSuspend = a => { if (a && lbc.myActor && a.actorNr === lbc.myActor().actorNr) return;
+      J('actorSuspend', 'started=' + started);
+      if (P3()) { actorGone3(a); return; }
+      if (rtcBusy()) return;                 // прямой канал есть или открывается — Photon нам больше не указ
+      if (started || keepDirect()) { peerAway = performance.now(); return; }
+      if (!host) { hostGone(); return; }
+      peerLeft(); };
+    lbc.onActorLeave = a => { if (a && lbc.myActor && a.actorNr === lbc.myActor().actorNr) return;
+      if (P3()) { J('actorLeave3'); actorGone3(a); return; }
+      J('actorLeave', 'started=' + started, 'direct=' + direct(), 'bye=' + peerBye, 'away=' + !!peerAway);
+      if (!peerBye && rtcBusy()) return;     // второй отключился от Photon, потому что канал открылся (или вот-вот)
+      // сервер потерял второго, но прямой канал жив — играем дальше; порвётся и он — тогда считаем, что второй ушёл
+      if (!peerBye && keepDirect()) { peerOff = true; peerAway = 0; return; }
+      if (!host) { hostGone(); return; }                  // хост ушёл — гость возвращается к списку комнат
+      if (!started) { peerLeft(); return; }
+      // ушёл сам — конец игры; пропал по связи (сервер не дождался) — ждём, вдруг перезайдёт
+      if (started && (peerBye || !peerAway)) { gone('Сетевая игра прервана: второй игрок вышел'); return; }
+      peerAway = 0; peerGoneAt = performance.now(); showDrop(); };
+    lbc.onEvent = (c, d) => onEvent(c, d);
+    lbc.connectToRegionMaster(REGION);
+  }
+  const photonSend = (ev, data) => { try { lbc.raiseEvent(ev, data); } catch (e) { } };
+  // Есть прямой канал — сообщение идёт по нему; нет (или порвался) — через сервер, игра не прерывается.
+  // связь с сервером пропала вне игры — сессия закончена
+  function lost(why) {
+    J('lost', why); NLOG('связь разорвана' + why, true);
+    const was = started || staged;
+    leave(false);
+    if (was) api().home('');
+    toPick('Сетевая игра прервана: связь разорвана' + why + '. Попробуйте создать комнату заново.');
+  }
+  // сервер пропал, а прямой канал жив — в комнате остаёмся (в игре, на экране «НАЧАТЬ» и в лобби)
+  const keepDirect = () => direct() && (started || st === 'ready' || st === 'lobby');
+  const send = (ev, data) => {
+    if (link && link.st === 'open' && link.send(ev, data, FAST.has(ev))) { if (ev === EV.BYE && !p2p) photonSend(ev, data); return; }
+    if (!p2p) photonSend(ev, data);          // после отключения от Photon другого пути нет
+  };
+  const rtcBusy = () => netMode === 'rtc' && !!link && (link.st === 'open' || link.st === 'connecting');
+  const direct = () => !!(link && link.ok);
+  const sendLobby = () => send(EV.LOBBY, host
+    ? { n: nick, d: myDev, r: myReady, k: netCpuSel, pt: pick && pick.plus ? netPlusTempo : undefined, ...(P3() ? { a: myActorNr(), ro: roster.map(x => ({ u: x.u, n: x.n })), np: rosterNp(), pl: started ? slotU : undefined } : {}) }
+    : { n: nick, d: myDev, r: myReady, u: uid, a: myActorNr() });
+  // чем хуже связь, тем больше кадров задержки: один кадр Спектрума — 20 мс
+  const autoDelay = () => Math.max(2, Math.min(8, Math.round((ping / 2) / 20) + 2));
+  function lobbyPingLoop() {
+    clearInterval(lobbyPing);
+    lobbyPing = setInterval(() => {
+      if ((st !== 'lobby' && st !== 'ready') || !peer.here) return;
+      pingAt = performance.now(); send(EV.PING, { t: pingAt });
+      const d = autoDelay(); if (d !== delay) { delay = d; }
+      if (st === 'ready') hudIdle(); else render();
+    }, 1500);
+  }
+
+  // ---------- комната ----------
+  function createRoom(withPwd) {
+    if (!pick) return;
+    pwd = withPwd ? ($('#netPwd').value || '').trim() : '';
+    host = true; code = String(Math.floor(1000 + Math.random() * 9000));
+    st = 'wait'; render();
+    connect(() => {
+      lbc.myActor().setName(nick);
+      lbc.createRoom(code, {
+        maxPlayers: P3() ? 3 : 2, isVisible: true, playerTTL: TTL, emptyRoomTTL: 0,
+        customGameProperties: { g: pick.id, n: nick, p: pwd ? hash4(pwd) : '', v: roomVersion(pick) },
+        propsListedInLobby: ['g', 'n', 'p', 'v']
+      });
+    });
+  }
+  function joinRoom(name, prot) {
+    if (prot) { pendingJoin = { name: name, p: prot }; st = 'ask'; render(); return; }
+    host = false; code = name; st = 'wait'; render();
+    clearTimeout(joinT);
+    joinT = setTimeout(() => { if (!host && (st === 'wait' || (st === 'lobby' && !peer.here))) notFound(); }, 5000);
+    connect(() => { lbc.myActor().setName(nick); lbc.joinRoom(name); });
+  }
+  function joinWithPwd() {
+    const v = ($('#netAsk').value || '').trim();
+    if (hash4(v) !== pendingJoin.p) { say('Пароль не подошёл.'); return; }
+    const n = pendingJoin.name; pendingJoin = null; joinRoom(n, null);
+  }
+  function leave(tell) {
+    J('leave', tell ? 'bye' : '', st);
+    if (tell && (lbc || p2p)) { try { send(EV.BYE, { u: uid, h: host ? 1 : 0 }); } catch (e) { } }
+    const onlyStaged = staged && !started; clearTimeout(joinT);
+    stopGame(); unstage();
+    if (onlyStaged) api().home('');
+    reconn = 0; clearTimeout(reconnTry); peerAway = 0; peerGoneAt = 0; mode = ''; clearTimeout(redoT); clearTimeout(redoW); waitStart = false; showDrop();
+    if (lbc) {
+      const c = lbc; lbc = null;
+      c.onStateChange = () => { }; c.onActorLeave = () => { }; c.onActorSuspend = () => { }; c.onEvent = () => { }; c.onJoinRoom = () => { };
+      try { if (c.isJoinedToRoom()) c.leaveRoom(); } catch (e) { }      // насовсем, а не «выпал»
+      try { c.disconnect(); } catch (e) { }
+    }
+    clearInterval(lobbyPing); lobbyPing = null; askExit = false;
+    rtcClose(tell); early = []; peerOff = false; roomAt = 0;
+    st = 'pick'; host = false; myReady = false; hostCpu = 1; startK = 1; hostPlusTempo = 0; startPlusTempo = 0;
+    roster = []; hostA = 0; lobbyNp = 2; np = 2; mySlot = 0; slotU = []; slotA = []; tin = {}; goneAt = {}; rxMax = {}; rstVotes = null;
+    peer = { nick: '', dev: 'sinclair1', ready: false, here: false };
+    api().netCpu(0);                                   // своя частота процессора снова своя
+    hideAsk(); render(); netStatus();
+  }
+  // ---------- переподключение посреди игры ----------
+  // Сервер держит наше место TTL мс. Пробуем вернуться каждые 2,5 с, пока не выйдет RECONN_MS.
+  // Нажатия, пропавшие за это время, второй пришлёт заново по запросу NEED.
+  function startReconn() {
+    if (!lbc) return;
+    if (!reconn) { reconn = performance.now(); NLOG('связь с сервером пропала, переподключаюсь' + (lastErr ? ' (' + lastErr + ')' : '')); updHud(true, true); netStatus(); setTimeout(showDrop, 1500); }
+    clearTimeout(reconnTry);
+    reconnTry = setTimeout(reconnStep, 600);
+  }
+  function reconnStep() {
+    if (!reconn || !lbc) return;
+    if (performance.now() - reconn > RECONN_MS && !direct()) {
+      if (!started) { reconn = 0; lost(lastErr ? ' (' + lastErr + ')' : ''); return; }
+      reconn = 0; mode = 'down'; showDrop(); netStatus(); return;
+    }
+    try {
+      const S = ST(), s = lbc.state();
+      if (s === S.Joined) { reconnOk(); return; }
+      if (s === S.Disconnected || s === S.Error) {
+        // место в комнате держат TTL; прошло больше (игра шла напрямую) — входим как новый
+        if (performance.now() - reconn > TTL - 2000 && direct()) {
+          dropClient(); reconn = performance.now() - RECONN_MS;
+          connect(() => { try { lbc.myActor().setName(nick); lbc.joinRoom(code); } catch (e) { } }, true);
+          reconnTry = setTimeout(reconnStep, 5000); return;
+        }
+        lbc.reconnectAndRejoin();
+      }
+      else if (performance.now() - (lbc.__try || 0) > 6000) { lbc.__try = performance.now(); try { lbc.disconnect(); } catch (e) { } }
+    } catch (e) { }
+    reconnTry = setTimeout(reconnStep, 2500);
+  }
+  function reconnOk() {
+    reconn = 0; clearTimeout(reconnTry); lastErr = '';
+    // заново отправляем свои нажатия и просим пропавшие у второго
+    const batch = []; for (let f = Math.max(0, frame - 3); f < nextIn; f++) if (mine[f]) batch.push([f, mine[f]]);
+    if (batch.length) send(EV.IN, { v: batch, n: gen });
+    send(EV.NEED, { f: frame }); needAt = performance.now();
+    showDrop(); netStatus(); api().toast('Связь восстановлена');
+  }
+
+  // ---------- полный перезаход: закрыть соединение, войти в ту же комнату, начать игру заново ----------
+  function dropClient() {
+    clearTimeout(reconnTry); reconn = 0;
+    if (lbc) {
+      const c = lbc; lbc = null;
+      c.onStateChange = () => { }; c.onActorLeave = () => { }; c.onActorSuspend = () => { }; c.onEvent = () => { };
+      c.onJoinRoom = () => { }; c.onOperationResponse = () => { };
+      try { c.disconnect(); } catch (e) { }      // без Leave: место в комнате остаётся за нами (TTL)
+    }
+  }
+  function redoEnter() {
+    if (!code) return;
+    dropClient();
+    mode = 'redo'; redoUntil = performance.now() + 30000; peerBye = false; showDrop(); netStatus();
+    connect(() => { try { lbc.myActor().setName(nick); } catch (e) { } redoJoin(true); });
+    clearTimeout(redoW); redoW = setTimeout(redoWatch, 4000);
+  }
+  // сторож перезахода: соединение упало или застряло — начинаем с нуля; вышло время — «Отключено»
+  function redoWatch() {
+    if (mode !== 'redo') return;
+    if (performance.now() > redoUntil) { dropClient(); mode = 'down'; showDrop(); netStatus(); return; }
+    const S = ST(), s = lbc ? lbc.state() : S.Disconnected;
+    if (s === S.Disconnected || s === S.Error || (lbc && performance.now() - (lbc.__born || 0) > 8000 && s !== S.Joined && s !== S.JoinedLobby)) {
+      dropClient(); mode = 'redo';
+      connect(() => { try { lbc.myActor().setName(nick); } catch (e) { } redoJoin(true); });
+      if (lbc) lbc.__born = performance.now();
+    }
+    redoW = setTimeout(redoWatch, 3000);
+  }
+  function redoJoin(rejoin) {
+    if (mode !== 'redo' || !lbc) return;
+    try { if (rejoin) lbc.joinRoom(code, { rejoin: true }); else lbc.joinRoom(code); } catch (e) { redoFail(-1, String(e)); }
+  }
+  function redoFail(err, msg) {
+    if (mode !== 'redo') return;
+    if (performance.now() > redoUntil) { mode = 'down'; lastErr = (msg || '') + ' [' + err + ']'; showDrop(); netStatus(); return; }
+    clearTimeout(redoT);
+    if (err === 32748) redoT = setTimeout(() => redoJoin(false), 100);        // нашего места уже нет — входим как новый
+    else if (err === 32749) redoT = setTimeout(() => redoJoin(true), 100);    // место держат — возвращаемся на него
+    else if (err === 32758 && host) redoT = setTimeout(() => {              // комнаты нет — хозяин создаёт её заново
+      try { lbc.createRoom(code, { maxPlayers: P3() ? 3 : 2, isVisible: true, playerTTL: TTL, emptyRoomTTL: 0,
+        customGameProperties: { g: pick.id, n: nick, p: pwd ? hash4(pwd) : '', v: roomVersion(pick) }, propsListedInLobby: ['g', 'n', 'p', 'v'] }); } catch (e) { }
+    }, 100);
+    else redoT = setTimeout(() => redoJoin(true), 2000);                    // нет комнаты у гостя и прочее — пробуем ещё
+    showDrop();
+  }
+  function redoJoined() {
+    mode = ''; clearTimeout(redoT); clearTimeout(redoW); lastErr = ''; netStatus();
+    if (host) {
+      if (others() > 0) sendStart(); else { waitStart = true; showDrop(); }   // второй придёт — сразу начнём
+    } else { waitStart = true; send(EV.REDO, {}); showDrop(); }
+  }
+  function sendStart() {
+    waitStart = false;
+    gen++; startK = netCpuSel; startPlusTempo = pick && pick.plus ? plusTempoOk(netPlusTempo) : 0;
+    if (P3()) {                                          // места: хост и гости по порядку входа; двое — с компьютером, трое — без
+      np = rosterNp(); slotU = [uid, ...roster.slice(0, 2).map(x => x.u)]; slotA = [myActorNr(), ...roster.slice(0, 2).map(x => x.a)]; mySlot = 0;
+      const P = prof3(); devA = P.a; devB = P.b; devC = P.c || 'kempston';
+      send(EV.START, { a: devA, b: devB, c: devC, d: delay, g: pick.id, n: gen, k: startK, np, pl: slotU, ac: slotA });
+    } else send(EV.START, { a: devA, b: devB, d: delay, g: pick.id, n: gen, k: startK, pt: pick && pick.plus ? startPlusTempo : undefined });
+    begin();
+  }
+
+  // ---------- карточка на экране: связь потеряна / второй пропал / перезаход ----------
+  function showDrop() {
+    const why = !started ? '' : mode === 'down' ? 'down' : mode === 'redo' ? 'redo' : waitStart ? 'wait'
+      : reconn && !direct() && performance.now() - reconn > 1200 ? 'reconn' : peerGoneAt ? 'peer' : '';
+    if (!why) { if (dropBox) dropBox.classList.remove('show'); return; }
+    if (!dropBox) {
+      const wrap = $('#screenWrap'); if (!wrap) return;
+      dropBox = el('div'); dropBox.id = 'netDrop'; wrap.appendChild(dropBox);
+    }
+    dropBox.innerHTML = '';
+    const c = el('div', 'card');
+    const T = {
+      reconn: ['Связь с сервером потеряна', 'Пытаюсь вернуться в игру сам…'],
+      down: ['Отключено', 'Вернуться само не получилось' + (lastErr ? ' (' + lastErr + ')' : '') + '. Можно закрыть соединение полностью и перезайти — игра начнётся заново.'],
+      redo: ['Перезахожу…', 'Соединяюсь заново и вхожу в комнату ' + code + '.'],
+      wait: ['Вы снова в комнате', host ? 'Ждём второго игрока — как только он вернётся, игра начнётся заново.' : 'Ждём, пока хозяин комнаты начнёт игру заново.'],
+      peer: ['Второй игрок потерял связь', 'Ждём, пока он перезайдёт. Игра начнётся заново.']
+    }[why];
+    c.appendChild(el('div', 'netQ', T[0]));
+    const n = el('div', 'note', T[1]); n.id = 'netDropNote'; c.appendChild(n);
+    const r = el('div', 'netExit');
+    if (why === 'reconn' || why === 'down') {
+      const re = el('button', 'netOut on'); re.textContent = 'Перезайти заново'; re.title = 'Закрыть соединение полностью, войти в ту же комнату и начать игру сначала';
+      re.onclick = redoEnter; r.appendChild(re);
+    }
+    const q = el('button', 'netOut'); q.textContent = 'Выйти'; q.onclick = () => { abort(); };
+    r.appendChild(q); c.appendChild(r);
+    dropBox.appendChild(c); dropBox.classList.add('show');
+    dropBox.dataset.why = why;
+  }
+
+  // ---------- статус онлайн: точка на значке сети, строка в лобби и в углу экрана ----------
+  function netStatus() {
+    const S = ST();
+    let k = 'off';
+    if (mode === 'down') k = 'down';
+    else if ((reconn && !direct()) || mode === 'redo') k = 'reconn';
+    else if (p2p) k = direct() ? 'p2p' : 'reconn';
+    else if (lbc && S) { const s = lbc.state(); k = s === S.Joined || s === S.JoinedLobby || s === S.ConnectedToMaster ? 'on' : s === S.Error ? 'down' : 'reconn'; }
+    const b = $('#bNet');
+    if (b) { b.dataset.net = k; b.title = 'Игра по сети вдвоём (Ctrl+N) · ' + STATUS[k]; }
+    const l = $('#netStat'); if (l) { l.dataset.net = k; l.lastChild.textContent = STATUS[k]; }
+    return k;
+  }
+  const STATUS = { off: 'не в сети', on: 'онлайн', p2p: 'напрямую', reconn: 'переподключение…', down: 'отключено' };
+
+  // игра оборвалась не по нашей воле — выходим из комнаты и показываем причину на стартовом экране
+  function gone(msg) { J('gone', msg); const was = started || staged; leave(false); if (was) api().home(''); toPick(msg); }
+  // прервать по своей воле (крестик, меню, кнопка в углу): второй узнает, у нас — список сетевых игр
+  function abort() {
+    const was = started || staged;
+    leave(true);
+    if (was) api().home('');
+    toPick(was ? 'Сетевая игра прервана' : '');
+  }
+  const inRoom = () => st === 'lobby' || st === 'ready' || st === 'play' || st === 'wait';
+
+  // ---------- прямой канал WebRTC ----------
+  // Photon только знакомит. Хост, как только второй в комнате, шлёт ему через Photon «приглашение»,
+  // второй отвечает, оба обмениваются адресами. Канал открылся — каждый отключается от Photon (место на сервере свободно),
+  // дальше всё идёт только напрямую. Не открылся за две попытки — отключаемся и объясняем почему.
+  // Канал порвался посреди игры — запасного пути нет: игра прерывается.
+  function rtcWanted() {
+    return netMode === 'rtc' && typeof RTCPeerConnection !== 'undefined' && !!lbc && !p2p && !P3()
+      && (st === 'lobby' || st === 'ready' || st === 'play') && (peer.here || others() > 0);
+  }
+  function rtcLink() {
+    if (!link) link = new ZXRtc({ ice: ZX_ICE, timeout: 10000, signal: m => photonSend(EV.SIG, m), onMsg: (c, d) => onEvent(c, d), onState: rtcState });
+    return link;
+  }
+  function rtcSignal(d) { if (d && (d.o || d.a)) J('sig in', d.o ? 'приглашение' : 'ответ'); if (netMode === 'rtc' && typeof RTCPeerConnection !== 'undefined' && inRoom() && !p2p) rtcLink().onSignal(d); }
+  // soft — дать последнему сообщению (BYE) уйти: закрытие канала сразу выбрасывает неотправленное
+  function rtcClose(soft) { if (link) { const l = link; link = null; l.o.onMsg = () => { }; l.o.onState = () => { }; if (soft && l.st === 'open') setTimeout(() => l.close(true), 600); else l.close(true); } rtcTries = 0; rtcNext = 0; rtcNote = ''; p2p = false; p2pLostAt = 0; }
+  function rtcTick() {
+    const now = performance.now();
+    if (p2p) {                                   // напрямую: канал молчит 8 с или закрылся — конец
+      if (!inRoom()) return;
+      if (direct()) { p2pLostAt = 0; return; }
+      if (!p2pLostAt) p2pLostAt = now;
+      if (now - p2pLostAt > 8000 || !link || link.st !== 'open') p2pLost();
+      return;
+    }
+    if (netMode === 'rtc' && !P3() && !host && inRoom() && st !== 'wait' && roomAt && now - roomAt > RTC_WAIT && peer.here) { rtcGiveUp(rtcNote || 'прямое соединение не открылось за 30 с'); return; }
+    if (!rtcWanted()) { if (link && !inRoom()) rtcClose(); return; }
+    if (!host || (link && (link.st === 'open' || link.st === 'connecting'))) return;    // приглашает всегда хост
+    if (!lbc.isJoinedToRoom || !lbc.isJoinedToRoom()) return;                          // приглашение идёт через Photon
+    if (now < rtcNext) return;
+    if (rtcTries >= RTC_TRIES) {                   // сначала говорим второму почему, потом уходим
+      const why = rtcNote || 'прямое соединение не открылось'; photonSend(EV.NOP2P, { w: why });
+      rtcTries = 99; rtcNext = now + 1e9; setTimeout(() => { if (!p2p && inRoom()) rtcGiveUp(why); }, 500); return;
+    }
+    rtcTries++; rtcNext = now + 1000;
+    J('rtc start, попытка', rtcTries);
+    rtcLink().start(); if (st === 'lobby') render();
+  }
+  function rtcState(l) {
+    if (l !== link) return;
+    if (l.st + l.ok !== l.__j) {
+      l.__j = l.st + l.ok; pings = [];                  // путь сменился — пинг меряем заново
+      J('rtc', l.st, 'ok=' + l.ok, l.why || '', l.st === 'open' ? 'путь=' + (l.kind || '?') : '', l.st === 'fail' ? l.explain() + ' | ' + l.diag() : '');
+    }
+    if (l.st === 'open' && !p2p) goP2P();
+    else if (l.st === 'fail' && !p2p) { rtcNote = l.explain(); if (st === 'lobby') render(); }
+    else if (l.st === 'fail' && p2p) p2pLost();
+    netStatus(); if (started) updHud(false); else hudIdle(); updPath();
+  }
+  // канал открылся — отключаемся от Photon насовсем (выходим из комнаты: она пропадает из списка, место на сервере свободно)
+  function goP2P() {
+    p2p = true; rtcTries = 0; rtcNote = ''; clearTimeout(joinT); peer.here = true;
+    J('напрямую — отключаюсь от Photon');
+    if (lbc) {
+      const c = lbc; lbc = null;
+      c.onStateChange = () => { }; c.onActorLeave = () => { }; c.onActorSuspend = () => { }; c.onEvent = () => { };
+      c.onJoinRoom = () => { }; c.onOperationResponse = () => { }; c.onError = () => { }; c.onActorJoin = () => { };
+      setTimeout(() => {                     // чуть позже: пусть последние сообщения через Photon успеют дойти
+        try { if (c.isJoinedToRoom()) c.leaveRoom(); } catch (e) { }
+        try { c.disconnect(); } catch (e) { }
+      }, 1500);
+    }
+    reconn = 0; clearTimeout(reconnTry); mode = ''; clearTimeout(redoT); clearTimeout(redoW);
+    sendLobby(); if (st === 'lobby') render(); netStatus();
+  }
+  // прямой канал порвался — другого пути нет, сессия окончена
+  function p2pLost() {
+    if (!p2p) return;
+    J('прямой канал потерян'); NLOG('прямой канал (WebRTC) потерян', true);
+    const was = started || staged;
+    const why = 'Сетевая игра прервана: прямое соединение со вторым игроком потеряно';
+    leave(false);
+    if (was) api().home('');
+    toPick(why + '.');
+  }
+  // напрямую не соединились — выходим и объясняем
+  function rtcGiveUp(why) {
+    J('напрямую не вышло:', why); NLOG('напрямую не соединились: ' + why, true);
+    const was = started || staged;
+    leave(false);
+    const msg = 'Напрямую соединиться не получилось: ' + why + '. Попробуйте ещё раз или выберите вверху способ «Photon» или «По IP».';
+    if (was) api().home('');
+    render(); open(); say(msg); api().toast('Напрямую соединиться не получилось');
+  }
+  setInterval(rtcTick, 1000);
+  const pathShort = () => netMode === 'ip' ? 'по IP' : netMode === 'photon' ? 'через сервер' : link ? link.label() : 'через сервер';
+  function pathLong() {
+    if (netMode === 'ip') return 'Связь: по IP, через сервер хоста' + (ipRole === 'guest' && ipAddr ? ' (' + ipAddr + ')' : '');
+    if (netMode === 'photon') return 'Связь: через сервер Photon';
+    if (P3()) return 'Связь: через сервер Photon — игра на троих идёт через сервер';
+    if (typeof RTCPeerConnection === 'undefined') return 'Связь: WebRTC в этом окне недоступен — выберите Photon или По IP';
+    if (link && link.ok) return 'Связь: напрямую, WebRTC' + (p2p ? ', от Photon отключились' : '') + (link.kind === 'host' ? ' — локальная сеть или один компьютер'
+      : link.kind === 'relay' ? ' — через ретранслятор' : ' — через интернет') + (link.rtt ? ' · ' + link.rtt + ' мс' : '');
+    if (p2p) return 'Связь: напрямую, WebRTC — нет ответа от второго игрока…';
+    if (link && link.st === 'connecting') return 'Связь: соединяюсь напрямую… (попытка ' + rtcTries + ' из ' + RTC_TRIES + ')';
+    if (rtcNote) return 'Связь: напрямую не вышло (' + rtcNote + '), пробую ещё раз…';
+    return (peer.here || others() > 0) ? 'Связь: соединяюсь напрямую…' : 'Связь: напрямую — как только второй игрок войдёт';
+  }
+  function updPath() { const e = $('#netPath'); if (e) e.textContent = pathLong(); }
+
+  // ---------- события ----------
+  function onEvent(c, d) {
+    if (c === EV.SIG) { rtcSignal(d); return; }
+    if (c === EV.NOP2P) { if (!p2p && netMode === 'rtc') rtcGiveUp((d && d.w) || 'прямое соединение не открылось'); return; }
+    if (c === EV.LOBBY) {
+      if (P3()) { lobby3(d); return; }
+      if (!peer.here) chatSys((d.n || 'Игрок') + (host ? ' присоединился' : ' (хост) в комнате'));
+      if (!host && d.k !== undefined) {               // частоту выбирает хост
+        const k = cpuOk(d.k);
+        if (k !== hostCpu) { if (peer.here) chatSys('Хост поставил частоту ' + cpuLabel(k)); hostCpu = k; if (!started) api().netCpu(k); }
+      }
+      if (!host && pick && pick.plus && d.pt !== undefined) {
+        const v = plusTempoOk(d.pt);
+        if (v !== hostPlusTempo) {
+          hostPlusTempo = v;
+          if (peer.here) chatSys('Хост поставил темп ' + plusTempoLabel(v));
+        }
+      }
+      peer = { nick: d.n, dev: d.d, ready: !!d.r, here: true };
+      if (!host && peer.dev === myDev) {           // хозяин главнее: берём первое свободное по порядку
+        myDev = DEVS.find(k => k !== peer.dev) || myDev; myReady = false; sendLobby();
+      }
+      render();
+    }
+    else if (c === EV.START) {
+      const re = started; devA = d.a; devB = d.b; delay = d.d; pick = gameById(d.g) || pick; gen = d.n | 0; startK = cpuOk(d.k); hostCpu = startK;
+      if (pick && pick.plus) { startPlusTempo = plusTempoOk(d.pt); hostPlusTempo = startPlusTempo; }
+      if (P3()) {
+        np = d.np === 3 ? 3 : 2; slotU = d.pl || []; slotA = d.ac || []; devC = d.c || 'kempston'; mySlot = slotU.indexOf(uid);
+        if (mySlot < 0) { busy3(); return; }             // меня в этой гонке нет — она уже идёт без меня
+      }
+      begin(); if (re) api().toast('Игра перезапущена');
+    }
+    else if (c === EV.GONE) {
+      if (!G3() || (d.n | 0) !== gen) return;
+      const s = d.s | 0;
+      if (s === mySlot) { gone('Вы выпали из гонки — связь прервалась'); return; }
+      if (goneAt[s] === undefined) { goneAt[s] = d.f | 0; chatSys(slotName(s) + ' выпал — его машина стоит, гонка продолжается'); api().toast(slotName(s) + ' выпал из гонки'); }
+    }
+    else if (c === EV.RESET) { if (host && started && (d.n | 0) === gen) { sendStart(); api().toast('Второй игрок перезапустил игру'); } }
+    else if (c === EV.READY) { if (!host && !started) { if (P3()) lobbyNp = d.np === 3 ? 3 : 2; toReady(false); } }
+    else if (c === EV.OVER) { if (started && (d.n | 0) === gen) gameOver(false); }
+    else if (c === EV.CHAT) {
+      if (!d || typeof d.t !== 'string') return;
+      chatAdd({ n: String(d.n || 'Игрок').slice(0, 24), c: Math.min(2, Math.max(0, d.c | 0)), t: d.t.slice(0, 200) });
+    }
+    else if (c === EV.PAUSE) {
+      if (!started || (d.n | 0) !== gen) return;
+      if (d.r) { if (pauseAt >= 0) { chatSys(roleName(d.by | 0) + ' продолжил игру'); resumeGame(false); } return; }
+      const was = pauseAt >= 0;
+      const f = Math.max(d.f | 0, frame);
+      if (!was || f < pauseAt) pauseAt = f;
+      if (!was) { pausedBy = d.by | 0; rstAsk = null; chatSys(roleName(pausedBy) + ' поставил игру на паузу'); showPause(); }
+    }
+    else if (c === EV.RST) {
+      if (!started || (d.n | 0) !== gen) return;
+      if (G3()) { rst3(d); return; }
+      if (d.q) {
+        rstAsk = { by: d.by | 0, mine: false }; chatSys(roleName(d.by | 0) + ' хочет начать игру заново');
+        if (pauseAt < 0) { pauseAt = Math.max(nextIn, frame); pausedBy = d.by | 0; }
+        showPause();
+      } else if (d.a) {
+        const mine = rstAsk && rstAsk.mine; rstAsk = null;
+        if (!mine) return;
+        chatSys(d.ok ? 'Второй игрок согласился — начинаем заново' : 'Второй игрок отказался начинать заново');
+        if (d.ok && host) { sendStart(); return; }
+        showGo(true);
+      }
+    }
+    else if (c === EV.IN) {
+      // n — номер запуска игры: нажатия прошлой игры (опоздавшие по быстрому каналу) не должны попасть в новую,
+      // а нажатия, обогнавшие START, ждут его.
+      if (d.n !== undefined && (d.n | 0) !== gen) { if ((d.n | 0) > gen && early.length < 64) early.push(d); return; }
+      if (G3()) { in3(d); return; }
+      for (const it of d.v) if (theirs[it[0]] === undefined) theirs[it[0]] = it[1];
+    }
+    else if (c === EV.HASH) {
+      if (d.n !== undefined && (d.n | 0) !== gen) return;
+      if (G3()) {                                        // на троих сверяется хост с каждым, гость — только с хостом
+        const s = d.s | 0; if (!host && s !== 0) return;
+        peerHash[d.f * 4 + s] = d.h;
+        if (mine.hashAt && mine.hashAt[d.f] !== undefined && mine.hashAt[d.f] !== d.h) onDesync();
+        return;
+      }
+      peerHash[d.f] = d.h;
+      if (mine.hashAt && mine.hashAt[d.f] !== undefined && mine.hashAt[d.f] !== d.h) onDesync();
+    } else if (c === EV.STATE) {
+      if (d.ask) { if (host) { syncing = true; sendState(); } return; }
+      if (d.ok) { if (host && syncing) resumeAt(frame); return; }   // на троих «ок» придёт от каждого — продолжаем по первому
+      if (d.d !== undefined) {
+        syncing = true;
+        if (!rxState || rxState.t !== d.t || rxState.f !== d.f) rxState = { t: d.t, f: d.f, got: 0, parts: new Array(d.t) };
+        if (rxState.parts[d.i] === undefined) { rxState.parts[d.i] = d.d; rxState.got++; }
+        if (rxState.got === rxState.t) {
+          const s = rxState.parts.join(''), at = rxState.f; rxState = null;
+          try { api().netLoad(s); if (!pick?.plus) api().netCpu(startK); resumeAt(at); send(EV.STATE, { ok: 1 }); say('Выровнялись, продолжаем.'); }
+          catch (e) { say('Не удалось выровнять состояние.'); syncing = false; }
+        }
+      }
+    } else if (c === EV.REDO) { if (host && started) sendStart(); }      // второй перезашёл — начинаем заново
+    else if (c === EV.BYE) {
+      J('BYE');
+      if (P3()) {                                        // на троих: ушёл хост — конец; ушёл гость — его убирает хост
+        if (!host) { if (d && d.h) hostGone(); return; }
+        const r = roster.find(x => x.u === (d && d.u)); if (r) actorGone3({ actorNr: r.a }); return;
+      }
+      peerBye = true;
+      if (!host) { hostGone(); return; }
+      if (started) { gone('Сетевая игра прервана: второй игрок вышел'); return; }
+      peerLeft(); say('Второй игрок вышел.');
+    }
+    else if (c === EV.NEED) {
+      if (G3()) { if ((d.s | 0) !== mySlot) return; }   // на троих просят нажатия конкретного места
+      const batch = []; for (let f = d.f; f < nextIn && batch.length < 64; f++) if (mine[f]) batch.push([f, mine[f]]);
+      if (batch.length) sendIn(batch);
+    }
+    else if (c === EV.PING) send(EV.PONG, { t: d.t });
+    else if (c === EV.PONG) { ping = Math.round(performance.now() - d.t); pings.push(ping); if (pings.length > 5) pings.shift(); }
+  }
+
+  // ---------- чат комнаты ----------
+  // Один и тот же чат живёт справа в окне комнаты, а на экране «НАЧАТЬ» и на паузе — справа поверх игры.
+  const myRole = () => {
+    if (host) return 0;
+    if (!P3()) return 1;
+    if (started) return mySlot;
+    const i = roster.findIndex(x => x.u === uid); return i >= 0 ? i + 1 : 1;
+  };
+  const roleName = r => r === myRole() ? 'Вы' : slotName(r);
+  function chatLine(m) {
+    const d = el('div', 'chatMsg' + (m.sys ? ' sys' : ''));
+    if (m.sys) d.textContent = m.sys;
+    else {
+      const b = el('b', '', String(m.n || 'Игрок') + ': ');
+      b.style.color = CHAT_COLORS[m.c | 0] || CHAT_COLORS[2];
+      d.appendChild(b); d.appendChild(document.createTextNode(String(m.t)));
+    }
+    return d;
+  }
+  const chatShown = () => !!chatEl && chatEl.isConnected && chatEl.offsetParent !== null;
+  function chatAdd(m) {
+    chatLog.push(m); if (chatLog.length > 300) chatLog.shift();
+    if (chatList) {
+      chatList.appendChild(chatLine(m));
+      while (chatList.childNodes.length > 300) chatList.firstChild.remove();
+      chatList.scrollTop = chatList.scrollHeight;
+    }
+    // идёт игра, чата не видно — короткая подсказка внизу экрана
+    if (!m.sys && (m.c | 0) !== myRole() && !chatShown()) api().toast(m.n + ': ' + m.t);
+  }
+  function chatSys(text) { chatAdd({ sys: text }); }
+  function chatSend() {
+    const t = chatInp.value.replace(/\s+/g, ' ').trim().slice(0, 200);
+    if (!t || !inRoom()) return;
+    chatInp.value = '';
+    const m = { n: nick, c: myRole(), t };
+    send(EV.CHAT, { ...m, g: gen });
+    chatAdd(m);
+  }
+  function chatBuild() {
+    if (chatEl) return;
+    chatEl = el('div', 'netChat' + (chatSysOn ? '' : ' noSys'));
+    const head = el('div', 'chatHead');
+    head.appendChild(el('span', '', 'Чат'));
+    const lab = el('label', 'chatSysChk'), cb = el('input');
+    cb.type = 'checkbox'; cb.checked = chatSysOn;
+    cb.onchange = () => {
+      chatSysOn = cb.checked; lsSet('zx.chatsys', chatSysOn ? '1' : '0');
+      chatEl.classList.toggle('noSys', !chatSysOn); chatList.scrollTop = chatList.scrollHeight;
+    };
+    lab.title = 'Показывать системные сообщения: вход и выход игроков, пауза, рестарт';
+    lab.appendChild(cb); lab.appendChild(document.createTextNode('sys msg'));
+    head.appendChild(lab);
+    chatEl.appendChild(head);
+    chatList = el('div', 'chatList');
+    const form = el('form', 'chatForm');
+    chatInp = el('input', 'chatInp'); chatInp.placeholder = 'Сообщение… Enter — отправить'; chatInp.maxLength = 200; chatInp.autocomplete = 'off';
+    const b = el('button', 'chatSend', '➤'); b.type = 'submit'; b.title = 'Отправить (Enter)';
+    form.onsubmit = e => { e.preventDefault(); chatSend(); chatInp.focus(); };
+    form.appendChild(chatInp); form.appendChild(b);
+    chatEl.appendChild(chatList); chatEl.appendChild(form);
+    for (const m of chatLog) chatList.appendChild(chatLine(m));
+  }
+  function chatMount(where) {
+    chatBuild();
+    if (chatEl.parentNode !== where) { where.appendChild(chatEl); chatList.scrollTop = chatList.scrollHeight; }
+  }
+  function chatReset() { chatLog = []; if (chatList) chatList.innerHTML = ''; if (chatInp) chatInp.value = ''; }
+  // чат поверх игры: на экране «НАЧАТЬ» и на паузе
+  function screenChat(on) {
+    if (on && !chatSide) {
+      const w = $('#screenWrap'); if (!w) return;
+      chatSide = el('div'); chatSide.id = 'netChatSide'; w.appendChild(chatSide);
+    }
+    if (!chatSide) return;
+    if (on) chatMount(chatSide);
+    chatSide.classList.toggle('show', !!on);
+  }
+
+  // ---------- пауза и рестарт с согласия второго ----------
+  // Esc в игре: пауза у обоих. Встаём на кадре, до которого второй уже получил мои нажатия, — дальше него
+  // он без меня пройти не может, поэтому обе машины останавливаются на одном и том же месте.
+  function pauseGame() {
+    if (!started || syncing || pauseAt >= 0) return;
+    pauseAt = Math.max(nextIn, frame); pausedBy = myRole(); rstAsk = null;
+    send(EV.PAUSE, { f: pauseAt, by: pausedBy, n: gen });
+    chatSys('Вы поставили игру на паузу');
+    showPause();
+  }
+  function resumeGame(tell) {
+    if (!started || pauseAt < 0) return;
+    if (tell) { send(EV.PAUSE, { r: 1, by: myRole(), n: gen }); chatSys('Вы продолжили игру'); }
+    pauseAt = -1; pausedBy = -1; rstAsk = null; acc = 0; stallStart = 0; perfAt = 0; waitSince = 0;
+    api().hold(false); showGo(false); screenChat(false); updPauseBtn();
+    if (chatInp && document.activeElement === chatInp) chatInp.blur();
+  }
+  function showPause() { api().hold(true); showGo(true); screenChat(true); updPauseBtn(); }
+  function askRestart() {
+    if (!started || rstAsk) return;
+    rstAsk = { by: myRole(), mine: true };
+    if (G3() && host) rstVotes = new Set([0]);
+    send(EV.RST, { q: 1, by: myRole(), n: gen });
+    chatSys('Вы предложили начать игру заново');
+    showGo(true);
+  }
+  function answerRestart(ok) {
+    if (!rstAsk || rstAsk.mine) return;
+    rstAsk = null;
+    send(EV.RST, G3() ? { a: 1, ok: ok ? 1 : 0, n: gen, by: myRole() } : { a: 1, ok: ok ? 1 : 0, n: gen });
+    chatSys(ok ? 'Вы согласились начать заново' : 'Вы отказались начинать заново');
+    if (G3()) {
+      if (host) { if (ok && rstVotes) { rstVotes.add(0); rst3check(); return; } if (!ok) rstVotes = null; }
+      if (ok) { rstAsk = { by: -1, mine: true }; }          // ждём остальных
+      showGo(true); return;
+    }
+    if (ok && host) { sendStart(); return; }               // перезапуск всегда даёт хост
+    showGo(true);
+  }
+  // Esc: окно сети открыто — шаг назад; идёт игра — пауза / продолжить
+  function escape() {
+    if (asking()) { hideAsk(); return; }
+    if (isOpen()) { if (st === 'play') close(); else back(); return; }
+    if (started) { if (pauseAt >= 0) resumeGame(true); else pauseGame(); }
+  }
+
+  // ---------- игра на троих: помощники ----------
+  const G3pre = () => P3() && np >= 2 && slotU.length >= 2;      // в begin(): START на троих уже разобран
+  const sendIn = batch => send(EV.IN, G3() ? { v: batch, n: gen, s: mySlot } : { v: batch, n: gen });
+  // управление: вдвоём — как у игры обычно (третьей машиной едет компьютер), втроём — controls3 (третий на Kempston)
+  function prof3() {
+    const c = np === 3 && pick.controls3 ? pick.controls3 : (pick.controls || devsOf(pick.id));
+    return { ...devsOf(pick.id), ...c };
+  }
+  // нажатия места s на кадре f: своё, чужое или ноль, если игрок выпал
+  function inOf(s, f) {
+    if (s === mySlot) return mine[f];
+    if (goneAt[s] !== undefined && f >= goneAt[s]) return ZERO;
+    return tin[s] && tin[s][f];
+  }
+  // какого места не хватает на кадре f (-1 — все есть)
+  function missing3(f) { for (let s = 0; s < np; s++) if (s !== mySlot && inOf(s, f) === undefined) return s; return -1; }
+  function in3(d) {
+    const s = d.s | 0, a = tin[s];
+    if (!a || s === mySlot) return;
+    for (const it of d.v) if (a[it[0]] === undefined) { a[it[0]] = it[1]; if (host && it[0] > (rxMax[s] ?? -1)) rxMax[s] = it[0]; }
+  }
+  function hashBad3(f, h) {
+    for (let s = 0; s < np; s++) {
+      if (s === mySlot || (!host && s !== 0)) continue;
+      const v = peerHash[f * 4 + s]; if (v !== undefined && v !== h) return true;
+    }
+    return false;
+  }
+  // гость в комнате на троих: хост прислал, кто в комнате
+  function lobby3(d) {
+    if (host) {
+      if (!d.u) return;
+      let r = roster.find(x => x.u === d.u);
+      if (!r) {
+        if (started || roster.length >= 2) { sendLobby(); return; }   // идёт гонка или мест нет — новичок увидит и уйдёт
+        r = { u: d.u, n: String(d.n || 'Игрок').slice(0, 24), a: d.a | 0 }; roster.push(r);
+        chatSys(r.n + ' присоединился'); sendLobby();
+      } else { r.n = String(d.n || r.n).slice(0, 24); r.a = d.a | 0 || r.a; }
+      peer = { nick: roster[0] ? roster[0].n : '', dev: 'sinclair1', ready: false, here: roster.length > 0 };
+      if (!cpuDrag) render(); return;
+    }
+    if (d.u) return;                                     // от другого гостя — список ведёт хост
+    hostA = d.a | 0 || hostA;
+    if (d.pl && !d.pl.includes(uid) && !started) { busy3(); return; }   // гонка уже идёт без меня
+    const before = new Set(roster.map(x => x.u));
+    if (!peer.here) chatSys((d.n || 'Игрок') + ' (хост) в комнате');
+    roster = Array.isArray(d.ro) ? d.ro.filter(x => x && x.u).slice(0, 2) : [];
+    if (roster.length >= 2 && !roster.some(x => x.u === uid) && !started) { busy3(); return; }   // оба места заняты другими
+    for (const x of roster) if (!before.has(x.u) && x.u !== uid && before.size) chatSys(x.n + ' присоединился');
+    for (const u of before) if (!roster.some(x => x.u === u) && u !== uid) chatSys('Игрок вышел из комнаты');
+    lobbyNp = d.np === 3 ? 3 : 2;
+    if (d.k !== undefined) { const k = cpuOk(d.k); if (k !== hostCpu) { if (peer.here) chatSys('Хост поставил частоту ' + cpuLabel(k)); hostCpu = k; if (!started) api().netCpu(k); } }
+    peer = { nick: d.n, dev: d.d, ready: !!d.r, here: true };
+    render();
+  }
+  function busy3() {
+    leave(false); api().home('');
+    toPick('В этой комнате уже идёт гонка или нет мест — зайдите, когда она закончится.');
+  }
+  // кто-то ушёл с сервера (или пропал) в комнате на троих
+  function actorGone3(a) {
+    const nr = a && a.actorNr;
+    if (!host) { if (nr && nr === hostA) hostGone(); return; }
+    if (started) { const s = slotA.indexOf(nr); if (s > 0) dropSlot(s); }
+    const r = roster.find(x => x.a === nr);
+    if (r) { roster = roster.filter(x => x !== r); chatSys(r.n + ' вышел'); sendLobby(); }
+    peer = { nick: roster[0] ? roster[0].n : '', dev: 'sinclair1', ready: false, here: roster.length > 0 };
+    if (!started && !roster.length && st === 'ready') { st = 'lobby'; showGo(false); screenChat(false); showHud(false); open(); }
+    if (!started) render();
+  }
+  // хост: игрок выпал посреди гонки — с кадра f его машина стоит (до него у всех те же его нажатия: сервер
+  // доставляет их всем по порядку, поэтому хост, получивший больше всех, знает последний кадр)
+  function dropSlot(s) {
+    if (goneAt[s] !== undefined) return;
+    const f = Math.max(frame, (rxMax[s] ?? -1) + 1);
+    goneAt[s] = f;
+    send(EV.GONE, { s, f, n: gen });
+    chatSys(slotName(s) + ' выпал — его машина стоит, гонка продолжается'); api().toast(slotName(s) + ' выпал из гонки');
+    if (rstVotes) rst3check();
+  }
+  // рестарт на троих: предложил один — согласиться должны все остальные, кто ещё в гонке; решает хост
+  const activeSlots = () => { const a = []; for (let s = 0; s < np; s++) if (goneAt[s] === undefined) a.push(s); return a; };
+  function rst3(d) {
+    if (d.q) {
+      rstAsk = { by: d.by | 0, mine: false }; chatSys(roleName(d.by | 0) + ' хочет начать игру заново');
+      if (host) rstVotes = new Set([d.by | 0]);
+      if (pauseAt < 0) { pauseAt = Math.max(nextIn, frame); pausedBy = d.by | 0; }
+      showPause(); return;
+    }
+    if (!d.a) return;
+    if (!d.ok) {
+      rstAsk = null; rstVotes = null;
+      chatSys(roleName(d.by | 0) + ' отказался начинать заново'); showGo(true); return;
+    }
+    chatSys(roleName(d.by | 0) + ' согласился начать заново');
+    if (host && rstVotes) { rstVotes.add(d.by | 0); rst3check(); }
+  }
+  function rst3check() {
+    if (!rstVotes || !activeSlots().every(s => rstVotes.has(s))) return;
+    rstVotes = null; rstAsk = null; sendStart();
+  }
+
+  // ---------- запуск ----------
+  function play() {
+    if (!host || !pick || !(peer.here || others() > 0)) return;
+    if (netMode === 'rtc' && !p2p && !P3()) return;          // сначала прямое соединение (на троих — через сервер)
+    if (st === 'ready') { go(); return; }
+    toReady(true);                                  // оба: первый кадр на паузе, «НАЧАТЬ» у хоста
+  }
+  function loadGame(n, useStart) {
+    if (pick.plus) {
+      api().plusStart(pick.plus, host ? 0 : 1, plusTempoSpeed(roomPlusTempo(!!useStart)));
+      return;
+    }          // Plus: та же игра с диска, загрузка и темп одинаковы у обоих (slot 0 хост / 1 гость)
+    api().openFile(pick.t + '.' + (pick.ext || 'z80'), unb64(pick.d));
+    // на троих — свой снимок: в меню игры все три водителя люди (третий на Kempston)
+    const r = typeof NETREADY !== 'undefined' && ((n === 3 && NETREADY[pick.id + '_3p']) || NETREADY[pick.id]);
+    if (r) api().netLoad(r);
+  }
+  // Игра стоит на первом кадре, на паузе и затемнена — ждём, когда хост нажмёт «Начать игру».
+  function stage() {
+    if (!pick) return;
+    stopGame(); loadGame(P3() ? (host ? rosterNp() : lobbyNp) : 2); api().netCpu(pick.plus ? 1 : roomK());
+    try {
+      const z = [0, 0, 0, 0, 0, 0, 0, 0, 0], d = devsOf(pick.id);
+      api().applyInputs(z, z, d.a, d.b, 0);
+      for (let i = 0; i < (pick.plus ? 4 : 1); i++) api().frame();
+      api().present(null);
+    } catch (e) { }
+    staged = true; api().hold(true); if (box) box.classList.add('staged'); api().ctlRefresh();
+  }
+  function unstage() { if (!staged) return; staged = false; api().hold(false); if (box) box.classList.remove('staged'); api().ctlRefresh(); }
+  // «Рестарт» — сразу заново с первого кадра. Запускает всегда хост (START с новым gen), гость его просит.
+  function restartNet() {
+    if (!started) return;
+    if (host) { sendStart(); api().toast('Игра перезапущена'); }
+    else { send(EV.RESET, { n: gen }); api().toast('Перезапускаю…'); }
+  }
+  // Первый кадр на паузе, затемнён, посреди экрана «НАЧАТЬ» (у гостя — «Игру начинает хост»).
+  function toReady(tell) {
+    if (tell) send(EV.READY, { n: gen, np: P3() ? rosterNp() : 2 });
+    stopGame(); stage();
+    st = 'ready'; askExit = false; hideAsk(); close(); showHud(true); showGo(true); screenChat(true); hudIdle();
+  }
+  // Проигрыш: обе машины видят флаг на одном кадре. Экран «GAME OVER» и заставку не показываем вовсе.
+  function gameOver(tell) {
+    if (tell) send(EV.OVER, { n: gen });
+    toReady(false);
+    api().toast(host ? 'Игра окончена — нажмите «НАЧАТЬ»' : 'Игра окончена — хост начнёт заново');
+  }
+  function go() {
+    if (!host || st !== 'ready') return;
+    if (!(peer.here || others() > 0)) { api().toast('Ждём второго игрока'); return; }
+    delay = Math.max(4, autoDelay());
+    const d = devsOf(pick.id); devA = d.a; devB = d.b;
+    sendStart();
+  }
+  function showGo(on) {
+    if (on && !goBox) { const w = $('#screenWrap'); if (!w) return; goBox = el('div'); goBox.id = 'netGo'; w.appendChild(goBox); }
+    if (!goBox) return;
+    if (on) {
+      goBox.innerHTML = '';
+      const c = el('div', 'netGoCard');
+      if (started && pauseAt >= 0) {                  // пауза: сверху рестарт (с согласия второго), ниже «ПРОДОЛЖИТЬ»
+        c.appendChild(el('div', 'netGoTitle', pausedBy === myRole() ? 'Вы поставили игру на паузу'
+          : slotName(pausedBy) + ' поставил игру на паузу'));
+        if (rstAsk && !rstAsk.mine) {
+          c.appendChild(el('div', 'netGoAsk', slotName(rstAsk.by) + ' хочет начать игру заново'));
+          const r = el('div', 'netGoRow');
+          const y = el('button', 'netGoSmall on', 'Да, заново'); y.onclick = e => { e.stopPropagation(); answerRestart(true); };
+          const n = el('button', 'netGoSmall', 'Нет'); n.onclick = e => { e.stopPropagation(); answerRestart(false); };
+          r.appendChild(y); r.appendChild(n); c.appendChild(r);
+        } else if (rstAsk && rstAsk.mine) c.appendChild(el('div', 'netGoAsk', G3() && np === 3 ? 'Ждём ответа остальных игроков…' : 'Ждём ответа второго игрока…'));
+        else {
+          const r = el('button', 'netGoSmall', 'Рестарт'); r.title = 'Начать игру заново — второй игрок должен согласиться';
+          r.onclick = e => { e.stopPropagation(); askRestart(); };
+          c.appendChild(r);
+        }
+        const b = el('button', 'netGoBtn', 'ПРОДОЛЖИТЬ'); b.title = 'Продолжить игру (Esc)';
+        b.onclick = e => { e.stopPropagation(); resumeGame(true); };
+        c.appendChild(b); c.appendChild(el('div', 'netGoNote', 'или Esc'));
+      } else if (host) {
+        const b = el('button', 'netGoBtn', 'НАЧАТЬ'); b.title = 'Начать игру (Enter)';
+        b.onclick = e => { e.stopPropagation(); go(); };
+        c.appendChild(b); c.appendChild(el('div', 'netGoNote', 'или Enter'));
+      } else c.appendChild(el('div', 'netGoWait', 'Игру начинает хост'));
+      goBox.appendChild(c);
+    }
+    goBox.classList.toggle('show', !!on);
+  }
+  function hudIdle() { hudAt = 0; updHud(); }
+  // второй игрок ушёл до начала игры — хост остаётся в комнате и ждёт нового
+  function peerLeft() {
+    if (p2p) {                                       // комнаты на сервере уже нет — ждать нового игрока негде
+      const was = staged || started; leave(false); if (was) api().home('');
+      render(); open(); say('Второй игрок вышел.'); api().toast('Второй игрок вышел'); return;
+    }
+    if (peer.here) chatSys((peer.nick || 'Второй игрок') + ' вышел');
+    peer = { nick: '', dev: 'sinclair1', ready: false, here: false };
+    if (st === 'ready') { st = 'lobby'; showGo(false); screenChat(false); showHud(false); open(); }
+    render();
+  }
+  // хост ушёл — гость возвращается к списку комнат
+  function hostGone(msg) {
+    J('hostGone', msg || '');
+    const loaded = started || staged;
+    leave(false); if (loaded) api().home('');
+    st = 'pick'; render(); open(); say(msg || 'Хост вышел из игры.'); api().toast(msg || 'Хост вышел из игры');
+  }
+  // вошли в старую комнату: хоста там нет — через 5 с «Игра не найдена»
+  function notFound() {
+    clearTimeout(joinT);
+    const c = code; leave(false);
+    rooms = (rooms || []).filter(r => r.name !== c);
+    st = 'pick'; render(); open(); say('Игра не найдена — комната уже закрыта.');
+  }
+  function begin() {
+    const again = started;
+    pauseAt = -1; pausedBy = -1; rstAsk = null; screenChat(false); api().hold(false);
+    clearTimeout(joinT); showGo(false);
+    chatSys(again ? 'Игра началась заново' : 'Игра началась');
+    unstage();
+    loadGame(G3pre() ? np : 2, true);
+    api().netCpu(pick && pick.plus ? 1 : startK);      // после загрузки: загрузка игры сбрасывает частоту на 3.5 МГц
+    frame = 0; mine = []; mine.hashAt = []; theirs = []; stalls = 0; desync = false; acc = 0;
+    const zero = [0, 0, 0, 0, 0, 0, 0, 0, 0];
+    for (let i = 0; i < delay; i++) { mine[i] = zero; theirs[i] = zero; }
+    tin = {}; goneAt = {}; rxMax = {}; rstVotes = null;
+    if (G3pre()) for (let s = 0; s < np; s++) if (s !== mySlot) { tin[s] = []; for (let i = 0; i < delay; i++) tin[s][i] = zero; rxMax[s] = delay - 1; }
+    const e0 = early.filter(x => (x.n | 0) === gen); early = [];
+    for (const x of e0) {
+      if (G3pre()) { const a = tin[x.s | 0]; if (a) for (const it of x.v) if (a[it[0]] === undefined) a[it[0]] = it[1]; continue; }
+      for (const it of x.v) if (theirs[it[0]] === undefined) theirs[it[0]] = it[1];
+    }
+    nextIn = delay; syncing = false; waitSince = 0; peerHash = {}; stalls = 0; stallWin = 0; tuneAt = 0;
+    perfAt = 0; perfN = 0; perfT = 0; stallStart = 0; stallLogged = false;
+    ping = 0; pingAt = 0; pings = []; peerAway = 0; needAt = 0; peerGoneAt = 0; peerBye = false; mode = ''; waitStart = false; peerOff = false;
+    if (!(reconn && direct())) { reconn = 0; clearTimeout(reconnTry); }   // сервер ещё переподключается, а прямой канал жив — пусть дальше
+    clearTimeout(redoT);
+    started = true; st = 'play'; askExit = false; hideAsk(); close(); render(); showHud(true); showDrop(); netStatus(); api().ctlRefresh();
+  }
+  function stopGame() { if (pauseAt >= 0) { try { api().hold(false); } catch (e) { } }   // вышли с паузы — снять затемнение паузы
+    pauseAt = -1; pausedBy = -1; rstAsk = null; screenChat(false); showHud(false); showGo(false); if (rst) rst.classList.remove('show'); if (dropBox) dropBox.classList.remove('show'); if (started) { started = false; try { api().release(); api().status(''); } catch (e) { } } }
+
+  // ---------- значок в правом верхнем углу: пинг и выход ----------
+  function showHud(on) {
+    if (on && !hud) {
+      const wrap = $('#screenWrap'); if (!wrap) return;
+      hud = el('div'); hud.id = 'netHud';
+      hudKind = el('b', 'netKind', '…');                    // слева — через что идёт связь
+      hudTxt = el('span', 'netPing');                         // справа — только пинг
+      hudTxt.appendChild(el('i')); hudPing = el('b', '', '…'); hudTxt.appendChild(hudPing); hudTxt.appendChild(el('small', '', 'мс'));
+      hud.appendChild(hudKind);
+      const q = el('button'); q.id = 'netQuit'; q.title = 'Выйти из сетевой игры';
+      q.innerHTML = '<svg viewBox="0 0 24 24"><path d="M14 4h5v16h-5M10 8l-4 4 4 4M6 12h10"/></svg><span>выйти</span>';
+      q.onclick = e => { e.stopPropagation(); askStop(); };
+      // «Пауза» — то же, что Esc: пауза у обоих; на паузе — «продолжить»
+      pzBtn = el('button'); pzBtn.id = 'netPause';
+      pzBtn.onclick = e => { e.stopPropagation(); if (pauseAt >= 0) resumeGame(true); else pauseGame(); };
+      hud.appendChild(hudTxt); hud.appendChild(pzBtn); hud.appendChild(q);
+      wrap.appendChild(hud);
+      // кнопки «Рестарт» поверх игры больше нет: рестарт — на паузе (Esc), с согласия второго игрока
+    }
+    if (hud) hud.classList.toggle('show', !!on);
+    if (rst) rst.classList.toggle('show', !!on && started);
+    updPauseBtn();
+  }
+  function updPauseBtn() {
+    if (!pzBtn) return;
+    const p = pauseAt >= 0;
+    pzBtn.style.display = started ? '' : 'none';       // на экране «НАЧАТЬ» паузы нет
+    pzBtn.title = p ? 'Продолжить игру (Esc)' : 'Поставить игру на паузу у обоих (Esc)';
+    pzBtn.innerHTML = p ? '<svg viewBox="0 0 24 24"><path d="M8 5l11 7-11 7z"/></svg><span>продолжить</span>'
+      : '<svg viewBox="0 0 24 24"><path d="M9 5v14M15 5v14"/></svg><span>пауза</span>';
+  }
+  // Значок на экране: слева плашка — через что идёт связь, справа — только пинг.
+  // Пинг показывается раз в секунду и это медиана последних 5 замеров — число не скачет.
+  // Временные «ждём» сюда не пишутся; настоящие беды (обрыв, перезаход) объясняет карточка посреди экрана.
+  function kindNow() {
+    if (netMode === 'ip') return ['IP', 'ip', 'По IP: через сервер хоста'];
+    if (netMode === 'photon') return ['Photon', 'srv', 'Через сервер Photon'];
+    if (netMode === 'rtc' && P3()) return ['Photon', 'srv', 'Через сервер Photon (игра на троих)'];
+    if (netMode === 'rtc') return ['WebRTC', direct() ? 'rtc' : 'fb', direct() ? 'Напрямую (WebRTC), Photon отключён' : 'Напрямую (WebRTC): нет ответа от второго'];
+    return ['Photon', 'srv', 'Через сервер Photon'];
+  }
+  const pingMed = () => { if (!pings.length) return 0; const a = pings.slice().sort((x, y) => x - y); return a[a.length >> 1]; };
+  function updHud(waited, force) {
+    if (!hud) return;
+    const now = performance.now(); if (!force && now - hudAt < 250) return; hudAt = now;
+    const K = kindNow();
+    if (hudKind.textContent !== K[0]) hudKind.textContent = K[0];
+    if (hudKind.dataset.k !== K[1]) { hudKind.dataset.k = K[1]; pingShown = 0; }
+    const trouble = mode || waitStart || peerGoneAt || (reconn && !direct()) || syncing || (p2p && !direct());
+    if (trouble || force || now - pingShown >= 1000) {
+      pingShown = now;
+      const v = trouble ? '—' : pingMed() ? String(pingMed()) : '…';
+      if (hudPing.textContent !== v) hudPing.textContent = v;
+    }
+    const pm = pingMed();
+    hud.dataset.q = mode === 'down' ? 'bad' : trouble ? 'mid' : !pm ? '' : pm < 90 ? 'good' : pm < 180 ? 'mid' : 'bad';
+    hud.title = K[2] + '\n' + pathLong().replace(/^Связь: /, '') + '\n' + (host ? 'Игрок 1' : 'Игрок 2') + ' · задержка ввода ' + delay + ' кадр.';
+  }
+
+  // ---------- «Вы точно хотите прервать сетевую игру?» ----------
+  // Окно «Вы точно…?» поверх всего: вопрос, пояснение, кнопка «да» и что она делает. Esc — отмена, Enter — да.
+  let askAction = null;
+  function ask(q, note, yes, action) {
+    if (!askBox) {
+      askBox = el('div'); askBox.id = 'netConfirm';
+      askBox.onclick = e => { if (e.target === askBox) hideAsk(); };
+      askBox.addEventListener('contextmenu', e => { e.preventDefault(); e.stopPropagation(); }, true);
+      document.body.appendChild(askBox);
+    }
+    askBox.innerHTML = '';
+    const c = el('div', 'card');
+    c.appendChild(el('div', 'netQ', q));
+    if (note) c.appendChild(el('div', 'note', note));
+    const r = el('div', 'netExit');
+    const y = el('button', 'netOut on'); y.textContent = yes; y.onclick = confirmAsk;
+    const n = el('button', 'netOut'); n.textContent = 'Отмена'; n.onclick = hideAsk;
+    r.appendChild(n); r.appendChild(y); c.appendChild(r); askBox.appendChild(c);
+    askAction = action;
+    askBox.classList.add('show');
+  }
+  function confirmAsk() { const a = askAction; hideAsk(); if (a) a(); }
+  function askStop() {
+    if (!inRoom()) { back(); return; }
+    ask('Вы точно хотите прервать сетевую игру?', 'Второй игрок тоже выйдет из игры. Вы вернётесь к списку сетевых игр.', 'Прервать', abort);
+  }
+  // Из списка сетевых игр — уже наружу, в главное меню: только после подтверждения.
+  function askQuit() {
+    ask('Выйти из игры по сети?', 'Вы вернётесь в главное меню.', 'Выйти', () => { close(); if (lbc && st === 'pick') dropClient(); });
+  }
+  // Esc и крестик окна: шаг назад. Пароль → список; комната → список; список → «Выйти из игры по сети?».
+  function back() {
+    if (asking()) { hideAsk(); return; }
+    if (modeMenu && modeMenu.classList.contains('show')) { closeModeMenu(); return; }
+    if (st === 'pick' && catalogQuery && document.activeElement && document.activeElement.id === 'netSearch') {
+      catalogQuery = '';
+      const si = $('#netSearch'); if (si) si.value = '';
+      if ($('#netGrid')) fillGames();
+      return;
+    }
+    if (st === 'pwd') { st = 'pick'; render(); return; }
+    if (st === 'ask') { pendingJoin = null; st = 'pick'; render(); return; }
+    if (st === 'wait') { leave(true); toPick(''); return; }
+    if (st === 'lobby') { ask('Выйти в меню с играми?', 'Вы покинете комнату' + (peer.here ? ', второй игрок останется без вас.' : '.'), 'Выйти', () => { leave(true); toPick(''); }); return; }
+    if (st === 'play' || st === 'ready') { close(); return; }      // окно открыли посреди игры — обратно в игру
+    askQuit();
+  }
+  // После выхода из комнаты, конца игры или обрыва — к списку сетевых игр, а не в главное меню.
+  function toPick(msg) {
+    st = 'pick'; open(); say(msg || '');
+    if (msg) api().toast(msg);
+  }
+  function hideAsk() { if (askBox) askBox.classList.remove('show'); askAction = null; }
+  const asking = () => !!askBox && askBox.classList.contains('show');
+
+  const active = () => started || staged;
+
+  function tick(dt) {
+    if (!started) return;              // первый кадр на паузе — ждём «Начать игру»
+    const A = api();
+    if (syncing) { perfAt = 0; updHud(false); return; }
+    if ((reconn && !direct()) || mode || waitStart || peerGoneAt) {   // переподключаемся / перезаходим / ждём второго — машина стоит
+      perfAt = 0; stallStart = 0;
+      updHud(true);
+      if (reconn && dropBox && !dropBox.classList.contains('show') && performance.now() - reconn > 1200) showDrop();
+      const nn = $('#netDropNote');
+      if (nn && reconn && dropBox && dropBox.dataset.why === 'reconn')
+        nn.textContent = 'Пытаюсь вернуться в игру сам… ещё ' + Math.max(0, Math.ceil((RECONN_MS - (performance.now() - reconn)) / 1000)) + ' с';
+      if (nn && peerGoneAt && dropBox && dropBox.dataset.why === 'peer')
+        nn.textContent = 'Ждём, пока он перезайдёт (' + Math.floor((performance.now() - peerGoneAt) / 1000) + ' с). Игра начнётся заново.';
+      return;
+    }
+
+    // Свои нажатия записываем на КАЖДЫЙ будущий кадр без пропусков.
+    // Дырка в этом ряду означала бы, что второй навсегда застрял в ожидании.
+    // на паузе свои нажатия дальше кадра паузы не пишем — второй без них дальше не уйдёт
+    const my = A.localInput(), target = pauseAt >= 0 ? Math.min(frame + delay, pauseAt - 1) : frame + delay;
+    if (nextIn <= target) {
+      const batch = [];
+      for (let f = Math.max(0, nextIn - 3); f < nextIn; f++) if (mine[f]) batch.push([f, mine[f]]);
+      while (nextIn <= target) { mine[nextIn] = my; batch.push([nextIn, my]); nextIn++; }
+      sendIn(batch);
+    }
+    if (!pingAt || performance.now() - pingAt > 1000) { pingAt = performance.now(); send(EV.PING, { t: pingAt }); }
+
+    acc += dt; const fms = 1000 / (A.fps ? A.fps() : 50); let n = 0, waited = false;
+    const sm = A.smooth();
+    const onPause = () => pauseAt >= 0 && frame >= pauseAt;
+    while (acc >= fms && n < 4) {
+      if (onPause()) { acc = 0; break; }                 // дошли до кадра паузы — стоим
+      if (G3() ? missing3(frame) >= 0 : theirs[frame] === undefined) { waited = true; stalls++; stallWin++; break; }
+      acc -= fms;
+      const P = G3() ? prof3() : devsOf(pick.id);
+      const inputFor = (inp, slot) => gameInput(inp, P.alt?.[slot], P.rawKeys, P.extraKeys?.[slot]);
+      if (G3()) {
+        const q = s => inOf(s, frame);
+        A.applyInputs(inputFor(q(0), 0), inputFor(q(1), 1), devA, devB, frame, null,
+          np === 3 ? inputFor(q(2), 2) : undefined, devC);
+      } else {
+        const p1 = host ? mine[frame] : theirs[frame], p2 = host ? theirs[frame] : mine[frame];
+        A.applyInputs(inputFor(p1, 0), inputFor(p2, 1), devA, devB, frame);
+      }
+      A.frame();
+      A.audioPush();
+      // У части игр конец раунда определяется по надписи в экранной памяти.
+      const ended = P.over?.(A.peek) || pick.endScreens?.some(pattern => pattern.every(([offset, value]) => A.screenByte(offset) === value));
+      if (ended) { gameOver(true); return; }
+      if (sm) sm.push(A.fb());
+      if (frame % 60 === 0) {
+        const h = A.hash(); mine.hashAt[frame] = h; send(EV.HASH, G3() ? { f: frame, h: h, n: gen, s: mySlot } : { f: frame, h: h, n: gen });
+        if (G3() ? hashBad3(frame, h) : (peerHash[frame] !== undefined && peerHash[frame] !== h)) { onDesync(); return; }
+      }
+      if (frame > 300) {
+        delete mine[frame - 300]; delete theirs[frame - 300]; delete mine.hashAt[frame - 300]; delete peerHash[frame - 300];
+        if (G3()) for (const s in tin) { delete tin[s][frame - 300]; delete peerHash[(frame - 300) * 4 + (+s)]; }
+      }
+      frame++; n++;
+    }
+    if (acc > 400) acc = 0;
+    if (n) A.present(sm);
+    else if (pauseAt < 0 && A.plusOn && A.plusOn()) A.present(null);   // Plus рисует промежуточные кадры на каждую отрисовку окна
+
+    // Раз в 10 с: игра шла заметно медленнее 50 кадров/с — в журнал, не чаще раза в минуту.
+    // Мало отрисовок окна — тормозит сам этот ПК; отрисовок хватает — ждали нажатий второго игрока.
+    {
+      const t = performance.now();
+      if (pauseAt >= 0) { perfAt = 0; stallStart = 0; }  // пауза — не тормоза и не обрыв
+      perfN += n; perfT++;
+      if (!perfAt) { perfAt = t; perfN = 0; perfT = 0; }
+      else if (t - perfAt >= 10000) {
+        const sec = (t - perfAt) / 1000, fps = perfN / sec, draws = perfT / sec;
+        if (fps < 40 && t - perfLogAt > 60000) {
+          perfLogAt = t;
+          NLOG('игра шла ' + fps.toFixed(0) + ' кадр/с вместо 50: ' + (draws < 45
+            ? 'окно этого ПК успевает обновляться только ' + draws.toFixed(0) + ' раз/с (медленная отрисовка)'
+            : 'ждали нажатий второго игрока (связь или его ПК)'));
+        }
+        perfAt = t; perfN = 0; perfT = 0;
+      }
+      // stallStart — когда игра последний раз продвинулась; 3 с без нового кадра — в журнал (один раз за остановку)
+      if (n && stallLogged) NLOG('игра пошла дальше после остановки в ' + ((t - stallStart) / 1000).toFixed(1) + ' с');
+      if (n || !stallStart) { stallStart = t; stallLogged = false; }
+      else if (!stallLogged && t - stallStart > 3000) { stallLogged = true; NLOG('больше 3 с нет нажатий второго игрока, игра стоит', true); }
+    }
+
+    // Задержка подстраивается на ходу и у каждого своя: она говорит лишь о том,
+    // насколько вперёд я записываю свои нажатия. Чем раньше — тем легче второму.
+    const now = performance.now();
+    if (pauseAt >= 0) tuneAt = now;                       // на паузе задержку не трогаем
+    if (!tuneAt) tuneAt = now;
+    else if (now - tuneAt > 1000) {
+      tuneAt = now;
+      const want = autoDelay();
+      if (stallWin > 3 && delay < 12) delay++;
+      else if (!stallWin && delay > Math.max(3, want)) delay--;
+      stallWin = 0;
+    }
+
+    if (waited) {               // долго ждём — повторяем свои нажатия, вдруг потерялись
+      if (!waitSince) waitSince = performance.now();
+      // и просим у второго его нажатия с нужного кадра (быстрое восстановление при потере UDP-пакета)
+      if (performance.now() - waitSince > 60 && performance.now() - needAt > 120) {
+        needAt = performance.now();
+        if (G3()) { for (let s = 0; s < np; s++) if (s !== mySlot && goneAt[s] === undefined && tin[s] && tin[s][frame] === undefined) send(EV.NEED, { f: frame, s }); }
+        else send(EV.NEED, { f: frame });
+      }
+      else if (performance.now() - waitSince > 1200) {
+        waitSince = performance.now();
+        const batch = [];
+        for (let f = frame; f <= frame + delay; f++) if (mine[f]) batch.push([f, mine[f]]);
+        if (batch.length) sendIn(batch);
+      }
+    } else waitSince = 0;
+
+    updHud(waited);
+  }
+
+  // ---------- выравнивание после расхождения ----------
+  function onDesync() {
+    if (syncing) return;
+    syncing = true; desync = true;
+    NLOG('машины разошлись на кадре ' + frame + ', выравниваю');
+    say('Машины разошлись, выравниваю…');
+    if (host) sendState(); else send(EV.STATE, { ask: 1 });
+  }
+  function sendState() {
+    const s = api().netSave(), n = Math.ceil(s.length / CHUNK);
+    for (let i = 0; i < n; i++) send(EV.STATE, { f: frame, i: i, t: n, d: s.slice(i * CHUNK, (i + 1) * CHUNK) });
+  }
+  function resumeAt(f) {
+    const zero = [0, 0, 0, 0, 0, 0, 0, 0, 0];
+    frame = f; mine = []; mine.hashAt = []; theirs = []; peerHash = {};
+    for (let i = f; i < f + delay; i++) { mine[i] = zero; theirs[i] = zero; }
+    if (G3()) for (const s in tin) { tin[s] = []; for (let i = f; i < f + delay; i++) tin[s][i] = zero; }
+    nextIn = f + delay; acc = 0; syncing = false; desync = false; waitSince = 0;
+  }
+
+  // ---------- окно ----------
+  function build() {
+    box = el('div'); box.id = 'netSheet';
+    const card = el('div', 'card');
+    const head = document.createElement('header');
+    head.appendChild(el('h2', '', 'Игра по сети'));
+    const nb = el('label', 'netNickBox'); nb.id = 'netNickBox'; nb.title = 'Ваше имя в сетевой игре';
+    nb.appendChild(el('span', '', 'Имя'));
+    const nk = el('input'); nk.id = 'netNickInp'; nk.type = 'text'; nk.maxLength = 20;
+    nk.placeholder = 'Игрок'; nk.autocomplete = 'off'; nk.spellcheck = false;
+    nk.oninput = () => {
+      const v = nk.value.slice(0, 20).trim();
+      nick = v || makeNick();
+      if (v) saveNick();
+    };
+    nk.onblur = () => {
+      const v = nk.value.slice(0, 20).trim();
+      nick = v || makeNick();
+      saveNick();
+      nk.value = nick;
+    };
+    nk.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); nk.blur(); } };
+    nb.appendChild(nk);
+    head.appendChild(nb);
+    head.appendChild(el('div', 'sp'));
+    const mb = el('button', 'netModeBtn'); mb.id = 'netModeBtn';                  // способ связи
+    mb.onclick = e => { e.stopPropagation(); toggleModeMenu(); };
+    head.appendChild(mb);
+    modeMenu = el('div', 'menu'); modeMenu.id = 'netModeMenu';
+    modeMenu.addEventListener('pointerdown', e => e.stopPropagation());
+    head.appendChild(modeMenu);
+    const ns = el('div', 'netStat'); ns.id = 'netStat'; ns.appendChild(el('i')); ns.appendChild(el('span', '', ''));
+    head.appendChild(ns);                            // статус в заголовке — виден всегда
+    const x = el('button', 'mini'); x.innerHTML = '<svg viewBox="0 0 12 12"><path d="M2.5 2.5l7 7M9.5 2.5l-7 7"/></svg>';
+    x.title = 'Закрыть';
+    x.onclick = () => { if (st === 'play') askStop(); else back(); };   // как Esc: шаг назад; посреди игры — «прервать?»
+    head.appendChild(x);
+    const body = el('div', 'body'); body.id = 'netBody';
+    // в комнате справа от неё — чат (колонку видно только в лобби, см. render)
+    const row = el('div', 'netRow'), side = el('div'); side.id = 'netChatCol';
+    row.appendChild(body); row.appendChild(side);
+    card.appendChild(head); card.appendChild(row); box.appendChild(card);
+    document.body.appendChild(box);
+  }
+
+  function nickUpd() {
+    const nb = $('#netNickBox'), nk = $('#netNickInp');
+    if (!nb || !nk) return;
+    if (!nick) nick = makeNick();
+    const lock = inRoom();
+    nb.classList.toggle('lock', lock);
+    nk.disabled = lock;
+    nb.title = lock ? 'Имя можно сменить, выйдя из комнаты' : 'Ваше имя в сетевой игре';
+    if (document.activeElement !== nk) nk.value = nick;
+  }
+
+  function fillGames() {
+    const grid = $('#netGrid');
+    if (!grid) return;
+    const list = filteredGames();
+    if (pick && !list.some(g => g.id === pick.id)) pick = null;
+    grid.innerHTML = '';
+    if (!list.length) {
+      grid.appendChild(el('div', 'netGridEmpty', 'Ничего не найдено'));
+    } else {
+      for (const g of list) {
+        const on = !!(pick && pick.id === g.id);
+        const c = el('button', 'netCard' + (on ? ' on' : ''));
+        c.setAttribute('aria-pressed', on ? 'true' : 'false');
+        const im = el('div', 'netPic'); im.style.backgroundImage = 'url(data:image/png;base64,' + g.ic + ')';
+        c.appendChild(im); c.appendChild(el('div', 'netName', g.t));
+        c.onclick = () => {
+          pick = g;
+          for (const card of grid.querySelectorAll('.netCard.on')) { card.classList.remove('on'); card.setAttribute('aria-pressed', 'false'); }
+          c.classList.add('on'); c.setAttribute('aria-pressed', 'true');
+          const b1 = $('#netCreateBtn');
+          if (b1) { b1.disabled = false; b1.className = 'ib on'; }
+          c.focus({ preventScroll: true });
+        };
+        grid.appendChild(c);
+      }
+    }
+    const b1 = $('#netCreateBtn');
+    if (b1) { b1.disabled = !pick; b1.className = 'ib' + (pick ? ' on' : ''); }
+    const clr = $('#netSearchClr');
+    if (clr) clr.classList.toggle('show', !!catalogQuery);
+    const alpha = $('#netAlphabet');
+    if (alpha) alpha.classList.toggle('searching', !!catalogQuery.trim() && catalogLetter !== 'Plus');
+  }
+
+  // Управление: у обоих Kempston. Показываем клавиши, которые у игрока на Kempston стоят прямо сейчас.
+  function ctlNote(body) {
+    body.appendChild(el('div', 'sec', P3() ? 'Управление · у всех Kempston' : 'Управление · у обоих Kempston'));
+    const k = api().kempKeys(), K = k.keys, line = el('div', 'netKeysLine');
+    const chip = t => el('span', 'kbd', t), lab = t => el('b', 'rl', t);
+    let blocks = 0; for (const a of ['up', 'left', 'down', 'right']) blocks = Math.max(blocks, K[a].length);
+    const n = Math.max(blocks, K.fire.length, K.turbo.length);
+    for (let i = 0; i < n; i++) {
+      if (i) line.appendChild(document.createTextNode(' или '));
+      for (const a of ['up', 'left', 'down', 'right']) if (K[a][i]) line.appendChild(chip(K[a][i]));
+      if (K.fire[i]) { line.appendChild(lab('огонь')); line.appendChild(chip(K.fire[i])); }
+      if (K.turbo[i]) { line.appendChild(lab('турбо')); line.appendChild(chip(K.turbo[i])); }
+    }
+    body.appendChild(line);
+    const P = pick && devsOf(pick.id);
+    const extra = [];
+    if (k.pad) extra.push('Геймпад: крестовина или стик — движение, A — огонь.');
+    if (P && P.alt) extra.push('Пробел' + (k.pad ? ' или B на геймпаде' : '') + ' — ' + (P.altLabel || 'переключение оружия') + '.');
+    P?.extraKeys?.forEach((keys, slot) => extra.push('Игрок ' + (slot + 1) + ' — дополнительные клавиши ' + keys.join(', ') + '.'));
+    if (extra.length) body.appendChild(el('div', 'note', extra.join(' ')));
+  }
+
+  // список открытых комнат: обновляется сам, листается
+  function fillRooms(list) {
+    list.innerHTML = '';
+    const open = (rooms || []).filter(r => {
+      const game = r.getCustomProperty && gameById(r.getCustomProperty('g'));
+      return game && r.getCustomProperty('v') === roomVersion(game) && (r.playerCount | 0) >= 1 && (r.playerCount | 0) < (game.players === 3 ? 3 : 2);
+    });
+    if (!open.length) list.appendChild(el('div', 'note', netMode === 'ip'
+      ? (!ipUrl() ? 'Введите адрес хоста и нажмите «Подключиться».' : lbc && lbc.isConnectedToMaster() ? 'Хост ещё не создал комнату — список обновляется сам.' : 'Подключаюсь к хосту…')
+      : lbc ? 'Пока никто не играет — список обновляется сам.' : 'Ищу комнаты…'));
+    for (const r2 of open) {
+      const g = gameById(r2.getCustomProperty('g')), prot = r2.getCustomProperty('p');
+      const row = el('button', 'netRoom');
+      const im = el('div', 'netRoomPic'); if (g) im.style.backgroundImage = 'url(data:image/png;base64,' + g.ic + ')';
+      row.appendChild(im);
+      row.appendChild(el('div', 'netName', (r2.getCustomProperty('n') || 'Игрок') + ' · ' + (g ? g.t : '?')));
+      row.appendChild(el('div', 'netNote', (prot ? 'с паролем · ' : '') + 'игроков ' + r2.playerCount + ' из ' + (g && g.players === 3 ? 3 : 2)));
+      row.onclick = () => { pick = g; joinRoom(r2.name, prot); };
+      list.appendChild(row);
+    }
+  }
+  function updRooms() { const l = $('#netRoomsList'); if (l && st === 'pick') fillRooms(l); updIpNote(); }
+  // пока открыт список — держим связь с сервером и обновляем комнаты
+  function roomTick() {
+    if (st !== 'pick' || !isOpen()) return;
+    if (netMode === 'ip' ? !ipUrl() : !window.Photon) return;
+    const S = ST();
+    let s0 = null; try { s0 = lbc ? lbc.state() : null; } catch (e) { }
+    if (!lbc || s0 === S.Disconnected || s0 === S.Error) {
+      if (lbc) dropClient();
+      connect(() => { if (lastErr && log && /Ошибка связи|Не получилось/.test(log.textContent)) say(''); lastErr = ''; rooms = lbc.availableRooms ? lbc.availableRooms() : []; updRooms(); }, true);
+      return;
+    }
+    if (s0 === S.JoinedLobby) { rooms = lbc.availableRooms ? lbc.availableRooms() : []; updRooms(); }
+  }
+  function refreshRooms() { roomTick(); for (const t of [700, 1600, 3200]) setTimeout(roomTick, t); }
+  setInterval(roomTick, 2500);
+
+  function render() {
+    if (cpuDrag) { renderLater = true; return; }
+    if (!box) build();
+    const body = $('#netBody');
+    const priorGrid = body.querySelector('.netGrid');
+    if (priorGrid) catalogScroll = priorGrid.scrollTop;
+    body.innerHTML = '';
+    body.classList.toggle('pick', st === 'pick');
+    const inLobby = st === 'lobby';
+    box.classList.toggle('room', inLobby);
+    if (inLobby) chatMount($('#netChatCol'));
+
+    if (st === 'pick') {
+      if (netMode === 'ip') ipBlock(body);
+      const showGames = netMode !== 'ip' || (ipRole === 'host' && ipInfo && ipInfo.running);
+      const showRooms = netMode !== 'ip' || ipRole === 'guest';
+      if (showGames) {
+      const gh = el('div', 'netGamesHead');
+      gh.appendChild(el('div', 'sec', 'Игра для сети'));
+      const sw = el('div', 'netSearchWrap');
+      const si = el('input', 'catSearch netSearch'); si.id = 'netSearch'; si.type = 'search';
+      si.placeholder = 'Поиск игры…'; si.autocomplete = 'off'; si.spellcheck = false; si.value = catalogQuery;
+      si.oninput = () => { catalogQuery = si.value; const g = $('#netGrid'); if (g) g.scrollTop = 0; fillGames(); };
+      const clr = el('button', 'netSearchClr' + (catalogQuery ? ' show' : ''), '×');
+      clr.id = 'netSearchClr'; clr.type = 'button'; clr.title = 'Очистить поиск';
+      clr.onclick = () => { catalogQuery = ''; si.value = ''; const g = $('#netGrid'); if (g) g.scrollTop = 0; fillGames(); si.focus(); };
+      sw.appendChild(si); sw.appendChild(clr); gh.appendChild(sw);
+      body.appendChild(gh);
+      const alphabet = el('div', 'netAlphabet'); alphabet.id = 'netAlphabet';
+      alphabet.setAttribute('role', 'group');
+      alphabet.setAttribute('aria-label', 'Фильтр игр по букве');
+      for (const letter of letters) {
+        const button = el('button', letter === catalogLetter ? 'on' : '', letter);
+        button.setAttribute('aria-pressed', String(letter === catalogLetter));
+        button.disabled = letter === 'Plus' ? !PLUSNET.length : letter !== 'ALL' && !catalog.some(g => firstLetter(g) === letter);
+        if (letter === 'Plus') { button.classList.add('plusTab'); button.title = 'Улучшенные версии вдвоём: без тормозов и плавно'; }
+        button.onclick = () => {
+          if (catalogLetter === letter && !catalogQuery) return;
+          catalogLetter = letter;
+          catalogQuery = '';
+          if (pick && letter !== 'ALL' && (letter === 'Plus' ? !pick.plus : pick.plus || firstLetter(pick) !== letter)) pick = null;
+          const previous = body.querySelector('.netGrid');
+          if (previous) previous.scrollTop = 0;
+          render();
+          body.querySelector('.netAlphabet .on').focus({preventScroll: true});
+        };
+        alphabet.appendChild(button);
+      }
+      body.appendChild(alphabet);
+      const grid = el('div', 'netGrid'); grid.id = 'netGrid';
+      body.appendChild(grid);
+
+      const r = el('div', 'row0');
+      const b1 = el('button', 'ib' + (pick ? ' on' : '')); b1.id = 'netCreateBtn'; b1.innerHTML = '<b>Создать комнату</b>';
+      b1.disabled = !pick; b1.onclick = () => { st = 'pwd'; render(); };
+      r.appendChild(b1); body.appendChild(r);
+      fillGames();
+      grid.scrollTop = catalogScroll;
+      }
+      if (showRooms) {
+      const hd = el('div', 'netRoomsHead');
+      hd.appendChild(el('div', 'sec', netMode === 'ip' ? 'Комнаты на сервере хоста' : 'Открытые комнаты'));
+      const b3 = el('button', 'ib'); b3.innerHTML = '<b>Обновить</b>'; b3.onclick = refreshRooms;
+      hd.appendChild(b3); body.appendChild(hd);
+      const list = el('div', 'netRooms'); list.id = 'netRoomsList';
+      fillRooms(list); body.appendChild(list);
+      }
+
+    } else if (st === 'pwd') {
+      body.appendChild(el('div', 'sec', 'Пароль комнаты'));
+      const r = el('div', 'row0');
+      const inp = el('input', 'catSearch'); inp.id = 'netPwd'; inp.placeholder = 'пароль, если нужен'; inp.style.maxWidth = '240px';
+      r.appendChild(inp); body.appendChild(r);
+      const r2 = el('div', 'row0');
+      const b1 = el('button', 'ib'); b1.innerHTML = '<b>Создать с паролем</b>';
+      const b2 = el('button', 'ib'); b2.innerHTML = '<b>Создать без пароля</b>';
+      const upd = () => {            // доступна ровно одна кнопка, вторая гаснет
+        const has = !!inp.value.trim();
+        b1.className = 'ib' + (has ? ' on' : ''); b1.disabled = !has;
+        b2.className = 'ib' + (has ? '' : ' on'); b2.disabled = has;
+      };
+      inp.oninput = upd; upd();
+      b1.onclick = () => { if (inp.value.trim()) createRoom(true); };
+      b2.onclick = () => createRoom(false);
+      setTimeout(() => inp.focus(), 30);
+      r2.appendChild(b1); r2.appendChild(b2); body.appendChild(r2);
+      const r3 = el('div', 'row0');
+      const bb = el('button', 'ib'); bb.innerHTML = '<b>Назад</b>'; bb.onclick = () => { st = 'pick'; render(); };
+      r3.appendChild(bb); body.appendChild(r3);
+
+    } else if (st === 'ask') {
+      body.appendChild(el('div', 'sec', 'Комната с паролем'));
+      const r = el('div', 'row0');
+      const inp = el('input', 'catSearch'); inp.id = 'netAsk'; inp.placeholder = 'пароль'; inp.style.maxWidth = '200px';
+      inp.onkeydown = e => { if (e.key === 'Enter') joinWithPwd(); };
+      const b = el('button', 'ib on'); b.innerHTML = '<b>Войти</b>'; b.onclick = joinWithPwd;
+      const bb = el('button', 'ib'); bb.innerHTML = '<b>Назад</b>'; bb.onclick = () => { pendingJoin = null; st = 'pick'; render(); };
+      r.appendChild(inp); r.appendChild(b); r.appendChild(bb); body.appendChild(r);
+
+    } else if (st === 'wait') {
+      body.appendChild(el('div', 'sec', 'Подключение'));
+      body.appendChild(el('div', 'note', 'Соединяюсь…'));
+
+    } else if (st === 'play') {   // окно открыли посреди игры
+      const r0 = el('div', 'netHead');
+      const im = el('div', 'netPic'); if (pick) im.style.backgroundImage = 'url(data:image/png;base64,' + pick.ic + ')';
+      const info = el('div');
+      info.appendChild(el('div', 'netName', pick ? pick.t : '—'));
+      info.appendChild(el('div', 'netNote', 'Идёт сетевая игра · комната ' + code));
+      info.appendChild(el('div', 'netNote', 'Вы — ' + (host ? 'игрок 1' : 'игрок 2') + ' · Kempston'
+        + (pick && pick.plus ? ' · темп ' + plusTempoPct(roomPlusTempo(true)) : '')
+        + ' · пинг ' + (ping ? ping + ' мс' : '…') + ' · задержка ' + delay + ' кадр.'));
+      r0.appendChild(im); r0.appendChild(info); body.appendChild(r0);
+      const acts = el('div', 'netActs');
+      const bb = el('button', 'netPlay on'); bb.textContent = 'ВЕРНУТЬСЯ В ИГРУ'; bb.onclick = close;
+      const bx = el('button', 'netRdy'); bx.textContent = 'Прервать игру'; bx.onclick = askStop;
+      acts.appendChild(bb); acts.appendChild(bx); body.appendChild(acts);
+      const pn = el('div', 'note netPath'); pn.id = 'netPath'; pn.textContent = pathLong(); body.appendChild(pn);
+    } else {   // лобби
+      const r0 = el('div', 'netHead');
+      const im = el('div', 'netPic'); if (pick) im.style.backgroundImage = 'url(data:image/png;base64,' + pick.ic + ')';
+      const info = el('div');
+      info.appendChild(el('div', 'netName', pick ? pick.t : '—'));
+      info.appendChild(el('div', 'netNote', pick ? (pick.n ? pick.n + ' · ' : '') + 'у обоих Kempston' : ''));   // у новых игр описания нет — было «undefined»
+      info.appendChild(el('div', 'netNote', 'Комната ' + code + (pwd ? ' · пароль ' + pwd : '')));
+      r0.appendChild(im); r0.appendChild(info); body.appendChild(r0);
+
+      body.appendChild(el('div', 'sec', P3() ? 'Игроки · до трёх' : 'Игроки'));
+      const slot = (name, me, isHost, empty, tag, wait) => {
+        const s = el('div', 'netSlot' + (empty ? ' empty' : ' rdy'));
+        s.appendChild(el('div', 'netName', empty ? (wait || 'свободно — ждём второго игрока') : name + (me ? ' · это вы' : '')));
+        s.appendChild(el('div', 'netNote', empty ? '' : 'Kempston'));
+        s.appendChild(el('div', 'netTag', empty ? '' : (tag || (isHost ? 'хост' : 'игрок 2'))));
+        return s;
+      };
+      const there = peer.here || others() > 0;
+      if (P3()) {                                          // хост и два места для гостей по порядку входа
+        body.appendChild(slot(host ? nick : (peer.nick || 'хост'), host, true, false, 'хост'));
+        for (let i = 0; i < 2; i++) {
+          const g = roster[i];
+          body.appendChild(slot(g ? g.n : '', !!g && g.u === uid, false, !g, i ? 'игрок 3' : 'игрок 2',
+            i ? 'свободно — третий игрок (можно начать и без него)' : 'свободно — ждём второго игрока'));
+        }
+      } else {
+        body.appendChild(slot(nick, true, host, false));
+        body.appendChild(slot(peer.nick || 'подключается…', false, !host, !there));
+      }
+
+      ctlNote(body);
+
+      const acts = el('div', 'netActs');
+      if (host) {
+        const bp = el('button', 'netPlay' + (there ? ' on' : ''));
+        const ready2 = there && (netMode !== 'rtc' || p2p || P3());
+        bp.className = 'netPlay' + (ready2 ? ' on' : '');
+        bp.textContent = 'НАЧАТЬ ИГРУ'; bp.disabled = !ready2; bp.onclick = play;
+        acts.appendChild(bp);
+        // темп Plus (−30…+30%) или частота ЦП: выбирает хост в комнате до старта
+        const cb = el('div', 'netCpu');
+        if (pick && pick.plus) {
+          cb.appendChild(el('div', 'netCpuLab', 'Темп Plus для обоих'));
+          const val = el('div', 'netCpuVal', plusTempoLabel(netPlusTempo));
+          const sl = el('input', 'netCpuSl'); sl.type = 'range'; sl.min = -30; sl.max = 30; sl.step = 1; sl.value = netPlusTempo;
+          sl.title = 'От −30% до +30% от базового темпа. Двойной щелчок — 0%. В процессе игры не меняется.';
+          sl.addEventListener('pointerdown', () => { cpuDrag = true; });
+          const done = () => { cpuDrag = false; if (renderLater) { renderLater = false; render(); } };
+          sl.addEventListener('pointerup', done); sl.addEventListener('pointercancel', done); sl.addEventListener('blur', done);
+          const commit = v => {
+            netPlusTempo = plusTempoOk(v); sl.value = netPlusTempo; val.textContent = plusTempoLabel(netPlusTempo);
+            lsSet('zx.plusTempo.' + pick.plus, String(netPlusTempo)); sendLobby();
+          };
+          sl.oninput = () => { netPlusTempo = plusTempoOk(sl.value); val.textContent = plusTempoLabel(netPlusTempo); };
+          sl.onchange = () => commit(sl.value);
+          sl.ondblclick = () => commit(0);
+          cb.appendChild(sl); cb.appendChild(val);
+        } else {
+          cb.appendChild(el('div', 'netCpuLab', P3() ? 'Частота ЦП для всех' : 'Частота ЦП для обоих'));
+          const val = el('div', 'netCpuVal', cpuLabel(netCpuSel));
+          const sl = el('input', 'netCpuSl'); sl.type = 'range'; sl.min = 20; sl.max = 40; sl.step = 1; sl.value = Math.round(netCpuSel * 20);
+          sl.title = 'От 3.5 до 7 МГц, шаг 0.175 МГц. У второго игрока частота подтянется сама. Не все игры выдерживают разгон.';
+          sl.addEventListener('pointerdown', () => { cpuDrag = true; });
+          const done = () => { cpuDrag = false; if (renderLater) { renderLater = false; render(); } };
+          sl.addEventListener('pointerup', done); sl.addEventListener('pointercancel', done); sl.addEventListener('blur', done);
+          sl.oninput = () => { netCpuSel = cpuOk(sl.value / 20); val.textContent = cpuLabel(netCpuSel); api().netCpu(netCpuSel); };
+          sl.onchange = () => { netCpuSel = cpuOk(sl.value / 20); lsSet('zx.netcpu', String(netCpuSel)); api().netCpu(netCpuSel); sendLobby(); };
+          cb.appendChild(sl); cb.appendChild(val);
+        }
+        acts.appendChild(cb);
+        body.appendChild(acts);
+        if (!there) body.appendChild(el('div', 'note', 'Ждём второго игрока — кнопка загорится, когда он войдёт.'));
+        else if (P3() && roster.length === 1) body.appendChild(el('div', 'note', 'Можно начать вдвоём — третьей машиной поедет компьютер. Или подождите третьего игрока.'));
+        else if (P3() && roster.length >= 2) body.appendChild(el('div', 'note', 'В комнате трое — гонка без компьютера.'));
+        else if (!ready2) body.appendChild(el('div', 'note', 'Соединяюсь напрямую — кнопка загорится, когда соединение откроется.'));
+      } else {
+        acts.appendChild(el('div', 'netOnly', 'Только хост может запустить игру'));
+        const cb = el('div', 'netCpu');
+        if (pick && pick.plus) {
+          cb.appendChild(el('div', 'netCpuLab', 'Темп Plus (выбирает хост)'));
+          cb.appendChild(el('div', 'netCpuVal', plusTempoLabel(hostPlusTempo)));
+        } else {
+          cb.appendChild(el('div', 'netCpuLab', 'Частота ЦП (выбирает хост)'));
+          cb.appendChild(el('div', 'netCpuVal', cpuLabel(hostCpu)));
+        }
+        acts.appendChild(cb);
+        body.appendChild(acts);
+        body.appendChild(el('div', 'note', 'Игра загружена и стоит на первом кадре. Начнётся, когда хост нажмёт «Начать игру».'));
+      }
+
+      // кнопки «Выйти» нет: выход — крестиком или Esc, с вопросом «Выйти в меню с играми?»
+      body.appendChild(el('div', 'note', there
+        ? 'Пинг: ' + (ping ? ping + ' мс' : 'меряю…') + ' · задержка ввода подбирается сама: ' + delay + ' кадра'
+        : 'Задержка ввода подберётся сама, когда второй игрок подключится.'));
+      const pn = el('div', 'note netPath'); pn.id = 'netPath'; pn.textContent = pathLong(); body.appendChild(pn);
+      if (netMode === 'ip' && host && ipInfo && ipInfo.running) {
+        const a = el('div', 'note'); a.textContent = 'Адрес для друга: ' + ipShare(); body.appendChild(a);
+      }
+    }
+    log = el('div', 'note'); body.appendChild(log);
+    nickUpd(); modeBtnUpd(); netStatus();
+  }
+
+  // ---------- переключатель «Способ связи» в заголовке окна ----------
+  function modeBtnUpd() {
+    const b = $('#netModeBtn'); if (!b) return;
+    const m = MODES.find(x => x.k === netMode);
+    b.innerHTML = '';
+    b.appendChild(el('span', '', m.t)); b.appendChild(el('small', '', m.s));
+    b.insertAdjacentHTML('beforeend', '<svg viewBox="0 0 10 10"><path d="M2 3.5l3 3 3-3"/></svg>');
+    const lock = inRoom();
+    b.classList.toggle('lock', lock);
+    b.title = lock ? 'Способ связи можно сменить, только выйдя из комнаты' : 'Способ связи: ' + m.t + ' — ' + m.n;
+    if (lock) closeModeMenu();
+  }
+  function toggleModeMenu() {
+    if (!modeMenu) return;
+    if (modeMenu.classList.contains('show')) { closeModeMenu(); return; }
+    if (inRoom()) { api().toast('Способ связи можно сменить, только выйдя из комнаты'); return; }
+    modeMenu.innerHTML = '';
+    modeMenu.appendChild(el('div', 'cap', 'СПОСОБ СВЯЗИ'));
+    for (const m of MODES) {
+      const it = el('button', 'it netModeIt' + (m.k === netMode ? ' on' : ''));
+      const tx = el('div', 'netModeTx');
+      tx.appendChild(el('b', '', m.t + ' · ' + m.s));
+      tx.appendChild(el('span', '', m.off || m.n));
+      it.appendChild(tx);
+      if (m.off) it.disabled = true;
+      else it.onclick = e => { e.stopPropagation(); setMode(m.k); };
+      modeMenu.appendChild(it);
+    }
+    modeMenu.classList.add('show');
+  }
+  function closeModeMenu() { if (modeMenu) modeMenu.classList.remove('show'); }
+  addEventListener('pointerdown', () => closeModeMenu());
+  function setMode(k) {
+    closeModeMenu();
+    if (k === netMode) return;
+    if (inRoom()) return;
+    if (netMode === 'ip' && ipRole === 'host') ipStopHost(true);
+    dropClient(); rooms = []; lastErr = ''; netMode = k; lsSet('zx.netmode', k); ipRole = '';
+    st = 'pick'; render(); say(''); refreshRooms(); netStatus();
+    api().toast('Способ связи: ' + MODES.find(x => x.k === k).t);
+  }
+
+  // ---------- «По IP»: хост запускает свой сервер, гость вводит адрес ----------
+  const ipShare = () => ipInfo ? (ipInfo.ext || (ipInfo.lan && ipInfo.lan[0]) || '?') + ':' + (ipInfo.port || IP_PORT) : '';
+  function ipBlock(body) {
+    body.appendChild(el('div', 'sec', 'Подключение по IP'));
+    const r = el('div', 'row0 netIpRow');
+    const bh = el('button', 'ib' + (ipRole === 'host' ? ' on' : '')); bh.innerHTML = '<b>Я хост — открыть игру</b>';
+    bh.disabled = !pyNet();
+    bh.title = pyNet() ? 'Запустить у себя сервер на порту ' + IP_PORT + ' — друг подключится по вашему IP' : 'Хостом можно быть только в окне программы (ZX.cmd или exe)';
+    bh.onclick = ipHost;
+    const bg = el('button', 'ib' + (ipRole === 'guest' ? ' on' : '')); bg.innerHTML = '<b>Ввести IP-адрес</b>';
+    bg.title = 'Подключиться к другу, который открыл игру как хост';
+    bg.onclick = () => {
+      if (ipRole === 'guest') return;
+      if (ipRole === 'host') ipStopHost(true);
+      ipRole = 'guest'; dropClient(); rooms = []; lastErr = ''; render();
+      if (ipAddr) refreshRooms();
+      setTimeout(() => { const i = $('#netIp'); if (i) i.focus(); }, 30);
+    };
+    r.appendChild(bh); r.appendChild(bg); body.appendChild(r);
+    if (!pyNet() && ipRole !== 'guest') body.appendChild(el('div', 'note', 'Хостом можно быть только в окне программы (ZX.cmd или exe). Подключиться к хосту можно и отсюда.'));
+    if (ipRole === 'host') { const c = el('div', 'netIpCard'); c.id = 'netIpCard'; body.appendChild(c); fillIpCard(c); }
+    if (ipRole === 'guest') {
+      const g = el('div', 'row0');
+      const inp = el('input', 'catSearch'); inp.id = 'netIp'; inp.placeholder = 'IP-адрес хоста, например 93.184.216.34';
+      inp.value = ipAddr; inp.style.maxWidth = '320px'; inp.spellcheck = false;
+      const go = () => {
+        const v = inp.value.trim(); if (!v) { inp.focus(); return; }
+        ipAddr = v; lsSet('zx.netip', v); dropClient(); rooms = []; lastErr = ''; render(); refreshRooms();
+      };
+      inp.onkeydown = e => { e.stopPropagation(); if (e.key === 'Enter') go(); };
+      const b = el('button', 'ib on'); b.innerHTML = '<b>Подключиться</b>'; b.onclick = go;
+      g.appendChild(inp); g.appendChild(b); body.appendChild(g);
+      const n = el('div', 'note'); n.id = 'netIpNote'; body.appendChild(n); updIpNote();
+    }
+  }
+  function updIpNote() {
+    const n = $('#netIpNote'); if (!n) return;
+    if (!ipUrl()) { n.textContent = 'Адрес даст хост: он нажимает «Я хост» и копирует его. Порт по умолчанию ' + IP_PORT + ', можно писать адрес:порт.'; n.dataset.q = ''; return; }
+    const a = ipUrl().slice(5);
+    if (lbc && lbc.isConnectedToMaster && lbc.isConnectedToMaster()) { n.textContent = '✓ Подключено к ' + a + '. Выберите комнату ниже.'; n.dataset.q = 'ok'; return; }
+    if (lastErr) { n.textContent = '✗ Не удалось подключиться к ' + a + ' (' + lastErr.replace(/ \[\d+\]$/, '') + '). Проверьте адрес; у хоста должна быть нажата «Я хост» и открыт порт. Пробую ещё…'; n.dataset.q = 'bad'; return; }
+    n.textContent = 'Соединяюсь с ' + a + '…'; n.dataset.q = '';
+  }
+  async function ipHost() {
+    const f = pyNet(); if (!f) return;
+    if (ipRole === 'host' && ipInfo && ipInfo.running) return;
+    ipRole = 'host'; ipInfo = { starting: true }; dropClient(); rooms = []; lastErr = ''; render();
+    let r; try { r = await pyNet()({ w: 'host', port: IP_PORT }); } catch (e) { r = { ok: false, text: String(e && e.message || e) }; }
+    if (netMode !== 'ip' || ipRole !== 'host') return;
+    ipInfo = r && r.ok !== false && r.running ? r : { err: (r && r.text) || 'не получилось' };
+    render();
+    if (ipInfo.running) { refreshRooms(); ipPollLoop(); }
+  }
+  function ipPollLoop() {
+    clearTimeout(ipPoll);
+    if (netMode !== 'ip' || ipRole !== 'host' || !pyNet()) return;
+    ipPoll = setTimeout(async () => {
+      try {
+        const r = await pyNet()({ w: 'info' });
+        if (netMode !== 'ip' || ipRole !== 'host') return;
+        if (r && r.running) { const was = JSON.stringify(ipInfo); ipInfo = r; if (JSON.stringify(r) !== was) { const c = $('#netIpCard'); if (c) fillIpCard(c); } }
+      } catch (e) { }
+      ipPollLoop();
+    }, ipInfo && ipInfo.busy ? 800 : 3000);
+  }
+  function ipStopHost(quiet) {
+    clearTimeout(ipPoll);
+    if (pyNet()) { try { pyNet()({ w: 'stop' }); } catch (e) { } }
+    ipInfo = null; ipRole = '';
+    if (!quiet) { dropClient(); rooms = []; render(); }
+  }
+  function copyText(t) {
+    const fall = () => { const i = el('textarea'); i.value = t; i.style.position = 'fixed'; i.style.opacity = '0'; document.body.appendChild(i); i.select(); try { document.execCommand('copy'); } catch (e) { } i.remove(); };
+    try { if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(t).catch(fall); else fall(); } catch (e) { fall(); }
+    api().toast(t.length > 60 ? 'Скопировано в буфер обмена' : 'Скопировано: ' + t);
+  }
+  function fillIpCard(c) {
+    c.innerHTML = '';
+    const I = ipInfo || {};
+    const line = (t, q) => { const d = el('div', 'netIpLine', t); if (q) d.dataset.q = q; c.appendChild(d); return d; };
+    if (I.starting) { line('Запускаю сервер…'); return; }
+    if (I.err) { line('✗ ' + I.err, 'bad'); return; }
+    const top = el('div', 'netIpAddr');
+    top.appendChild(el('span', 'netIpCap', 'Адрес для друга'));
+    const code = el('b', '', I.ext ? I.ext + ':' + I.port : I.busy ? 'узнаю внешний адрес…' : 'внешний адрес не узнать');
+    top.appendChild(code);
+    if (I.ext) { const cp = el('button', 'ib'); cp.innerHTML = '<b>Скопировать</b>'; cp.onclick = () => copyText(I.ext + ':' + I.port); top.appendChild(cp); }
+    const sb = el('button', 'ib'); sb.innerHTML = '<b>Остановить</b>'; sb.title = 'Остановить сервер и закрыть порт'; sb.onclick = () => ipStopHost(false);
+    top.appendChild(sb);
+    c.appendChild(top);
+    if (I.direct) line('✓ Компьютер подключён к интернету напрямую — роутер не мешает.', 'ok');
+    else if (I.gray) line('✗ Провайдер выдаёт роутеру «серый» адрес (' + I.wan + ') — из интернета к вам не подключиться. Выберите WebRTC.', 'bad');
+    else if (I.upnpOk) line('✓ ' + I.upnp[0].toUpperCase() + I.upnp.slice(1) + '.', 'ok');
+    else if (I.busy) line('Открываю порт на роутере…');
+    else line('! ' + (I.upnp ? I.upnp[0].toUpperCase() + I.upnp.slice(1) : 'Порт на роутере не открыт') + '. Откройте вручную в настройках роутера: TCP ' + I.port + ' → ' + ((I.lan && I.lan[0]) || 'этот компьютер') + '.', 'mid');
+    if (I.mismatch) line('Роутер видит адрес ' + I.wan + ', а интернет — ' + I.ext + ': похоже, роутеров два подряд. Тогда порт нужно открыть на обоих.', 'mid');
+    if (I.lan && I.lan.length) line('Локальная сеть, Radmin VPN, ZeroTier: ' + I.lan.map(x => x + ':' + I.port).join(', '));
+    line('Если Windows спросит про брандмауэр — нажмите «Разрешить». Проверка: друг открывает в браузере http://' + (I.ext || 'ваш-IP') + ':' + I.port + ' — должна появиться строка «сервер работает».');
+    if (I.players > 1) line('Подключено к серверу: ' + I.players + ' (вы и друг).', 'ok');
+  }
+
+  function open() { if (!nick) nick = makeNick(); render(); box.classList.add('show'); if (st === 'pick') refreshRooms(); }
+  function close() { if (box) box.classList.remove('show'); closeModeMenu(); }
+  const isOpen = () => !!box && box.classList.contains('show');
+
+  const b = $('#bNet'); if (b) b.onclick = () => (isOpen() ? close() : open());
+  const b2 = $('#bNet2'); if (b2) b2.onclick = () => open();      // «Игра по сети» на стартовом экране
+  // Enter у хоста на экране «НАЧАТЬ»
+  addEventListener('keydown', e => {
+    if (e.target && e.target.closest && e.target.closest('.netChat')) return;     // Enter в чате — отправка сообщения, не старт
+    if (st === 'ready' && host && !isOpen() && !asking() && (e.code === 'Enter' || e.code === 'NumpadEnter')) { e.preventDefault(); go(); }
+  }, true);
+  setInterval(() => { if (lbc || mode) netStatus(); if (st === 'pick' && netMode === 'ip') updIpNote(); }, 1000);
+  window.ZXNet = { open, close, isOpen, active, tick, stop: () => { leave(true); close(); }, state: () => st,
+    // для проверок и для строки состояния: способ связи и прямой канал
+    log: () => jl.join('\n'),
+    path: () => ({ mode: netMode, link: link ? link.st : '', direct: direct(), kind: link ? link.kind : '', why: rtcNote, text: pathLong(), ping: ping, delay: delay }),
+    _dbg: { killRtc: () => { if (link && link.pc) { link.pc.close(); link._dead('проверка'); } }, link: () => link },
+    inRoom, askStop, asking, hideAsk, back, escape, paused: () => pauseAt >= 0, confirm: confirmAsk,
+    seat: () => ({ np: started ? np : 0, slot: started ? mySlot : -1, gone: { ...goneAt } }) };   // для проверок: сколько игроков и моё место
+})();

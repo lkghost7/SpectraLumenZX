@@ -1,0 +1,940 @@
+<!DOCTYPE html>
+<html lang="ru" data-mode="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Spectra Lumen ZX</title>
+<!--FAVICON-->
+<style>
+/* ---------- themes: colours are derived from --acc / --acc2 / --base set by the app ---------- */
+:root{--acc:#2f7df6;--acc2:#5aa8ff;--base:#05080f;--bgimg:none;--icimg:none;--ok:#3ddc97;--warn:#ffb454}
+[data-mode=dark]{
+  --ink:#f6f7fb; --ink2:color-mix(in srgb,var(--acc2) 16%,#bcc0cc); --ink3:color-mix(in srgb,var(--acc2) 18%,#70758a);
+  --line:color-mix(in srgb,var(--acc2) 24%,transparent); --line2:color-mix(in srgb,var(--acc2) 44%,transparent);
+  --btn:color-mix(in srgb,var(--acc) 12%,rgba(10,10,18,.58)); --btnH:color-mix(in srgb,var(--acc) 28%,rgba(18,18,28,.8));
+  --field:color-mix(in srgb,var(--acc) 7%,rgba(8,8,14,.62)); --well:rgba(0,0,0,.42);
+  --panel:color-mix(in srgb,var(--acc) 9%,#0b0c13); --card:linear-gradient(170deg,color-mix(in srgb,var(--acc) 17%,#11131c),color-mix(in srgb,var(--acc) 5%,#08090e));
+  --veil:rgba(0,0,0,.6); --accT:color-mix(in srgb,var(--acc) 22%,transparent); --accG:color-mix(in srgb,var(--acc) 50%,transparent);
+  --sel:linear-gradient(180deg,color-mix(in srgb,var(--acc) 82%,#fff),var(--acc)); --shadow:rgba(0,0,0,.66); --kbd:color-mix(in srgb,var(--acc) 16%,transparent);
+}
+[data-mode=light]{
+  --ink:#191b29; --ink2:color-mix(in srgb,var(--acc2) 22%,#494e63); --ink3:color-mix(in srgb,var(--acc2) 16%,#868ba0);
+  --line:color-mix(in srgb,var(--acc2) 26%,transparent); --line2:color-mix(in srgb,var(--acc2) 48%,transparent);
+  --btn:rgba(255,255,255,.66); --btnH:rgba(255,255,255,.96); --field:rgba(255,255,255,.62); --well:color-mix(in srgb,var(--acc) 9%,rgba(255,255,255,.55));
+  --panel:color-mix(in srgb,var(--acc) 5%,#fdfdff); --card:linear-gradient(170deg,#ffffff,color-mix(in srgb,var(--acc) 9%,#f4f4f9));
+  --veil:rgba(225,226,236,.55); --accT:color-mix(in srgb,var(--acc) 16%,transparent); --accG:color-mix(in srgb,var(--acc) 36%,transparent);
+  --sel:linear-gradient(180deg,color-mix(in srgb,var(--acc) 82%,#fff),var(--acc)); --shadow:rgba(60,60,90,.28); --kbd:color-mix(in srgb,var(--acc) 12%,transparent);
+  --ok:#11a36a; --warn:#b86e00;
+}
+[data-mode=medium]{
+  --ink:var(--material-ink); --ink2:color-mix(in srgb,var(--ink) 84%,var(--acc2)); --ink3:color-mix(in srgb,var(--ink) 70%,var(--surface));
+  --line:color-mix(in srgb,var(--acc2) 32%,transparent); --line2:color-mix(in srgb,var(--acc2) 58%,transparent);
+  --btn:color-mix(in srgb,var(--surface) 82%,transparent); --btnH:color-mix(in srgb,var(--surface) 86%,#fff);
+  --field:color-mix(in srgb,var(--surface) 83%,var(--base)); --well:color-mix(in srgb,var(--surface) 88%,var(--base));
+  --panel:var(--surface); --card:linear-gradient(161deg,var(--btnH),var(--surface));
+  --veil:rgba(30,19,27,.44); --accT:color-mix(in srgb,var(--acc) 19%,transparent); --accG:color-mix(in srgb,var(--acc) 38%,transparent);
+  --sel:linear-gradient(180deg,color-mix(in srgb,var(--acc) 86%,#fff),var(--acc)); --shadow:rgba(36,24,31,.36); --kbd:color-mix(in srgb,var(--acc) 18%,transparent);
+  --ok:#175f4d; --warn:#714020;
+}
+/*__THEMEVARS__*/
+:root{
+  --bg14:
+    radial-gradient(ellipse at 28% -18%,#d9ad8d9c,transparent 55%),
+    radial-gradient(ellipse at 119% 86%,#e3b08a97,transparent 56%),
+    radial-gradient(ellipse at 56% 147%,transparent 49%,#dbab8772 55%,#9c665033 62%,transparent 72%),
+    linear-gradient(136deg,#795646 0%,#9c7361 29%,#b08c75 52%,#a77e68 73%,#845f50 100%);
+  --bg15:
+    radial-gradient(ellipse at 13% 17%,#d7adca98,transparent 52%),
+    radial-gradient(ellipse at 78% 16%,#ead0ae9c,transparent 46%),
+    radial-gradient(ellipse at 20% 83%,#89bcbaaa,transparent 49%),
+    radial-gradient(ellipse at 111% 127%,transparent 46%,#e5d3c899 53%,#b896bf7d 62%,transparent 71%),
+    linear-gradient(133deg,#8c899c 0%,#ac9cae 29%,#aaaeb4 49%,#b6a2a5 68%,#8793a7 100%);
+}
+[data-theme="14"]{--surface:#c3a38e;--material-ink:#271912}
+[data-theme="15"]{--surface:#bfb4c2;--material-ink:#252132}
+:root{--font:"Segoe UI Variable Display","Segoe UI",system-ui,-apple-system,"SF Pro Display","Helvetica Neue",Arial,sans-serif}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0;overflow:hidden;background:var(--base);color:var(--ink);font-family:var(--font);font-size:13px;
+  -webkit-user-select:none;user-select:none;-webkit-font-smoothing:antialiased}
+button{font:inherit;color:inherit;border:0;background:none;cursor:pointer;padding:0}
+button:focus-visible{outline:2px solid var(--acc2);outline-offset:2px}
+svg{fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+
+#app{position:fixed;inset:0;display:flex;flex-direction:column;isolation:isolate;background:var(--base)}
+.native #app{box-shadow:inset 0 0 0 1px var(--line2)}
+/* Фон темы — неподвижная картинка, как в стабильной версии. Анимацию фона убрали совсем:
+   без быстрой видеокарты она роняла окно до 10–25 кадров/с, сетевая игра шла рывками и не успевала соединиться. */
+#themeBackdrop{position:absolute;inset:0;z-index:-1;overflow:hidden;pointer-events:none;background:var(--bgimg) center/cover no-repeat}
+
+/* ---------- title bar ---------- */
+/* Сетевой режим: на верхней панели работают только «свернуть / на весь экран / закрыть»; частота процессора не меняется */
+.netLock header :is(#bCat,#bNet,#bar button,#bar .sep),.netLock #cCpu{pointer-events:none;opacity:.35;filter:grayscale(1)}
+header{height:44px;flex:none;display:flex;align-items:center;gap:6px;padding:0 6px 0 14px;position:relative}
+#bar{display:flex;gap:6px;align-items:center}
+.mini.hold:active,.mini.on{color:#fff;background:var(--acc);box-shadow:none}
+.mini.drag{opacity:.85;transform:scale(1.12);box-shadow:0 0 0 1px var(--acc2),0 6px 18px var(--shadow);cursor:grabbing;z-index:5}
+.sep{width:31px;height:31px;border-radius:9px;flex:none;cursor:grab;background:none;opacity:.7;box-shadow:inset 0 0 0 1px var(--line2)}
+.sep:hover{opacity:1;box-shadow:inset 0 0 0 1px var(--acc2)}
+#bar.lock .sep,#bar.lock .sep:hover{box-shadow:none;background:none;opacity:0;cursor:default}
+.sep.drag{opacity:1;box-shadow:inset 0 0 0 1px var(--acc2);cursor:grabbing;transform:scale(1.1)}
+.title{font-weight:650;font-size:13px;letter-spacing:.2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:60%;pointer-events:none}
+.hdrTools{display:inline-flex;align-items:center;gap:5px;margin-left:4px;flex:none}
+.hdrTools .mini{width:29px;height:29px}
+.hdrTools .mini svg{width:17px;height:17px}
+.netLock header :is(#bBug,#bWish){pointer-events:none;opacity:.35;filter:grayscale(1)}
+.sp{flex:1;align-self:stretch}
+.mini{width:31px;height:31px;border-radius:9px;display:inline-flex;align-items:center;justify-content:center;color:var(--ink);
+  background:var(--btn);box-shadow:inset 0 0 0 1px var(--line);transition:.12s}
+.mini:hover{color:var(--ink);background:var(--btnH);box-shadow:inset 0 0 0 1px var(--line2)}
+.mini svg{width:19px;height:19px;stroke-width:1.9}
+.card .mini{width:28px;height:28px}.card .mini svg{width:12px;height:12px}
+.mini.warn{color:var(--warn);box-shadow:inset 0 0 0 1px var(--warn)}
+.wb{display:flex;gap:4px;margin-left:10px;align-self:flex-start;margin-top:5px}
+.wb button{width:15px;height:15px;border-radius:4px;display:inline-flex;align-items:center;justify-content:center;color:var(--ink2);
+  background:var(--btn);box-shadow:inset 0 0 0 1px var(--line);transition:.12s}
+.wb button svg{width:8px;height:8px;stroke-width:2}
+.wb button:hover{color:#fff;background:var(--acc);box-shadow:none}
+.wb #wClose:hover{background:#e5484d}
+.wb #wMin,.wb #wClose{display:none}
+.native .wb #wMin,.native .wb #wClose{display:inline-flex}
+
+/* generic bigger button used inside sheets */
+.ib{height:30px;min-width:32px;padding:0 10px;border-radius:9px;display:inline-flex;align-items:center;justify-content:center;gap:6px;
+  background:var(--btn);box-shadow:inset 0 0 0 1px var(--line);color:var(--ink2);transition:.15s}
+.ib:hover{color:var(--ink);background:var(--btnH);box-shadow:inset 0 0 0 1px var(--line2)}
+.ib:disabled{color:var(--ink2);opacity:.38;background:none;box-shadow:inset 0 0 0 1px var(--line);cursor:default}
+.ib:disabled:hover{color:var(--ink2);background:none;box-shadow:inset 0 0 0 1px var(--line)}
+.ib svg{width:16px;height:16px}
+.ib b{font-weight:650;font-size:12px}
+
+/* ---------- stage ---------- */
+main{flex:1;min-height:0;position:relative;display:flex;align-items:center;justify-content:center;padding:2px 12px 4px}
+#screenWrap{position:relative;border-radius:10px;box-shadow:0 0 0 1px var(--line2),0 24px 70px var(--shadow),0 0 90px var(--accT)}
+#screen{display:block;border-radius:10px;background:#000;filter:brightness(var(--lens,1))}   /* --lens — «линза» Lumen Vision */
+.off #screenWrap{visibility:hidden}
+#empty{position:absolute;inset:0;display:none;flex-direction:column;align-items:center;justify-content:safe center;gap:8px;text-align:center;padding:8px 12px;overflow:auto}
+.off #empty{display:flex}
+#empty .sub{color:var(--ink2);font-size:13.5px;font-weight:650;margin-top:-4px}
+.orb{width:min(330px,46vw,34vh);flex:none;aspect-ratio:1388/1133;margin:0 0 10px;background:var(--icimg) center/contain no-repeat;transition:.2s;filter:drop-shadow(0 18px 40px var(--shadow))}
+.orb:hover{transform:scale(1.03);filter:drop-shadow(0 18px 40px var(--shadow)) brightness(1.08)}
+[data-theme="14"] .orb{background-image:var(--ic7);--orb-tone:brightness(.83) saturate(.84)}
+[data-theme="15"] .orb{background-image:var(--ic14);--orb-tone:brightness(.85) saturate(.77)}
+[data-mode="medium"] .orb{filter:var(--orb-tone) drop-shadow(0 18px 40px var(--shadow))}
+[data-mode="medium"] .orb:hover{filter:var(--orb-tone) drop-shadow(0 18px 40px var(--shadow)) brightness(1.08)}
+#assoc{display:flex;align-items:center;gap:10px;margin-top:14px;padding:8px 10px 8px 14px;border-radius:12px;color:var(--ink);font-size:13px;font-weight:600;
+  background:var(--btn);box-shadow:inset 0 0 0 1px var(--line2)}
+#ctlHint{color:var(--ink);font-size:13px;font-weight:650;display:grid;gap:5px;margin-top:5px}
+.ctlKeys{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:4px}
+.ctlScheme{margin-right:4px}
+#ctlPresetToggle{margin-right:5px}
+.ctlNote{font-size:12px;color:var(--ink2)}
+.bindingsOff{opacity:.6;filter:grayscale(1)}
+.bindingsOff button{cursor:default}
+#ctlHint .rl{color:var(--ink2);font-size:11.5px;font-weight:800;letter-spacing:.5px;text-transform:uppercase;margin:0 3px 0 7px}
+.pill{height:39px;padding:0 15px;border-radius:20px;display:inline-flex;align-items:center;justify-content:center;gap:8px;font-weight:750;font-size:14px;color:var(--ink);
+  background:var(--btnH);box-shadow:inset 0 0 0 1px var(--line2),0 6px 20px var(--shadow);transition:.15s}
+.pill:hover{background:var(--accT)}
+kbd{font:750 12px var(--font);color:var(--ink);padding:3px 9px;border-radius:7px;background:var(--accT);box-shadow:inset 0 0 0 1px var(--line2)}
+.pill kbd{font-size:11px;padding:3px 6px}
+#empty .hint{color:var(--ink2);font-size:12.5px;font-weight:600;line-height:1.45}
+button.kbd{font:750 12px var(--font);color:var(--ink);padding:4px 10px;border-radius:7px;background:var(--accT);box-shadow:inset 0 0 0 1px var(--line2);transition:.12s}
+button.kbd:not(:disabled):hover{background:var(--acc);color:#fff;box-shadow:none}
+button.kbd.cap{color:var(--warn);background:none;box-shadow:inset 0 0 0 1px var(--warn)}
+#empty .fmts{color:var(--ink2);font-size:11.5px;font-weight:650;letter-spacing:.6px;margin-top:6px;max-width:560px;line-height:1.7;opacity:.85}
+.link{color:var(--ink);font-size:13.5px;font-weight:650;text-decoration:underline;text-decoration-color:var(--line2);text-underline-offset:3px}
+.link:hover{color:var(--ink)}
+#drop{position:absolute;inset:8px;border-radius:16px;display:none;align-items:center;justify-content:center;flex-direction:column;gap:8px;z-index:30;
+  background:var(--veil);backdrop-filter:blur(10px);box-shadow:inset 0 0 0 2px var(--acc2);font-size:20px;font-weight:700}
+#drop small{font-weight:500;font-size:13px;color:var(--ink2)}
+.dragging #drop{display:flex}
+#toast{position:absolute;left:50%;bottom:16px;transform:translate(-50%,20px);opacity:0;pointer-events:none;z-index:85;max-width:86%;
+  padding:9px 16px;border-radius:14px;background:var(--panel);box-shadow:inset 0 0 0 1px var(--line2),0 10px 40px var(--shadow);
+  font-size:13px;font-weight:550;transition:.25s;text-align:center}
+#toast.show{opacity:1;transform:translate(-50%,0)}
+#toast.err{box-shadow:inset 0 0 0 1px rgba(255,90,90,.7),0 10px 40px var(--shadow)}
+#badge{position:absolute;right:10px;top:10px;padding:4px 10px;border-radius:10px;background:rgba(10,16,34,.8);box-shadow:inset 0 0 0 1px rgba(255,255,255,.25);
+  font-size:11.5px;font-weight:650;color:#fff;display:none}
+#badge.show{display:block}
+
+/* ---------- footer ---------- */
+footer{height:36px;flex:none;overflow:hidden;display:flex;align-items:center;gap:8px;padding:0 12px 4px;color:var(--ink2);font-size:12px}
+.chip{height:25px;padding:0 11px;border-radius:13px;display:inline-flex;align-items:center;gap:7px;white-space:nowrap;
+  background:var(--btn);box-shadow:inset 0 0 0 1px var(--line);color:var(--ink);font-size:12.5px;font-weight:600}
+button.chip:hover{color:var(--ink);box-shadow:inset 0 0 0 1px var(--line2)}
+.chip i{width:7px;height:7px;border-radius:50%;background:var(--ink3);flex:none}
+.chip.live i{background:var(--ok);box-shadow:0 0 8px var(--ok)}
+.chip.busy i{background:var(--warn);box-shadow:0 0 8px var(--warn)}
+.chip .bar{width:54px;height:4px;border-radius:2px;background:var(--line);overflow:hidden}
+.chip .bar span{display:block;height:100%;width:0;background:var(--acc2)}
+#fname{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--ink2);font-size:12.5px;font-weight:600;text-align:center;display:flex;align-items:center;justify-content:center;gap:2px}
+#fname.hasUpd #brandName{display:none}
+.updBtn{display:inline-flex;align-items:center;justify-content:center;gap:5px;height:23px;padding:0 11px;margin-right:4px;border-radius:12px;
+  font-size:12px;font-weight:800;letter-spacing:.3px;color:#fff;
+  background:linear-gradient(135deg,#ff9800,#ff4d4f);
+  box-shadow:0 0 0 1px rgba(255,255,255,.35),0 0 14px rgba(255,120,40,.65);
+  animation:updBlink 1.15s ease-in-out infinite;transition:transform .12s,filter .12s}
+.updBtn:hover{animation:none;filter:brightness(1.12);transform:scale(1.04)}
+.updBtn.busy{animation:none;opacity:.82;cursor:wait;background:var(--acc);box-shadow:0 0 10px var(--accG)}
+@keyframes updBlink{0%,100%{opacity:1;box-shadow:0 0 0 1px rgba(255,255,255,.45),0 0 16px rgba(255,120,40,.85)}50%{opacity:.42;box-shadow:0 0 0 1px rgba(255,255,255,.15),0 0 4px rgba(255,120,40,.25)}}
+footer{height:40px}.menu button.it{font-weight:600}
+input[type=range]{-webkit-appearance:none;appearance:none;width:160px;height:4px;border-radius:2px;background:var(--line2);outline:none}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:14px;height:14px;border-radius:50%;background:var(--acc);box-shadow:0 0 8px var(--accG)}
+input[type=range]::-moz-range-thumb{width:14px;height:14px;border:0;border-radius:50%;background:var(--acc)}
+#volBox{display:inline-flex;align-items:center;gap:7px;color:var(--ink2)}
+#volBox svg{width:18px;height:18px}
+#volIcon{display:inline-flex;color:inherit;padding:3px;border-radius:7px}#volIcon:hover{color:var(--ink);background:var(--btn)}
+#volBox .cut{display:none;stroke:#ff6b6b}
+#volBox.zero{color:var(--ink3)}#volBox.zero .cut{display:block}#volBox.zero .wave{display:none}
+#volBox input{width:84px}
+@media (max-width:760px){#fname:not(.hasUpd){visibility:hidden}}
+
+/* ---------- menus ---------- */
+.menu{position:absolute;z-index:80;min-width:230px;max-width:360px;padding:6px;border-radius:14px;background:var(--panel);
+  box-shadow:inset 0 0 0 1px var(--line2),0 18px 50px var(--shadow);display:none}
+.menu.show{display:block}
+#mCtx{max-height:calc(100% - 12px);overflow:auto}
+.menu button.it{display:flex;width:100%;align-items:center;gap:9px;padding:7px 10px;border-radius:9px;text-align:left;color:var(--ink);font-size:13px}
+.menu button.it svg{width:15px;height:15px;color:var(--ink2);flex:none}
+.menu button.it:hover{background:var(--accT)}
+.menu button.it u{margin-left:auto;padding-left:18px;text-decoration:none;color:var(--ink3);font-size:11.5px}
+.menu button.it.on::after{content:"✓";color:var(--acc2);margin-left:8px;font-weight:700}
+.menu button.it.on u{margin-left:auto}
+.menu button.it:disabled{opacity:.38;cursor:default}.menu button.it:disabled:hover{background:none}
+.menu button.it.net{color:var(--acc2);font-weight:800}
+.menu hr{border:0;height:1px;background:var(--line);margin:5px 6px}
+.menu .cap{padding:6px 10px 4px;color:var(--ink2);font-size:11px;font-weight:700;letter-spacing:.4px;line-height:1.5}
+.menu .mrow{display:flex;align-items:center;gap:9px;padding:6px 10px 8px;color:var(--ink);font-size:12.5px;font-weight:600}
+.menu .mrow input{flex:1;min-width:90px}.menu .mrow b{min-width:72px;text-align:right}
+.sw{display:grid;grid-template-columns:repeat(5,1fr);gap:7px;padding:4px 8px 6px}
+.sw button{aspect-ratio:1.5;border-radius:7px;background:#000 center/cover no-repeat;box-shadow:inset 0 0 0 1px rgba(255,255,255,.28)}
+.sw button:hover{transform:scale(1.06)}
+.sw button.sel{box-shadow:0 0 0 2px var(--acc2),inset 0 0 0 1px rgba(255,255,255,.5)}
+.body .sw{padding:0;max-width:520px}
+
+
+.pills{display:flex;flex-wrap:wrap;gap:8px;justify-content:center}
+
+/* ---------- темы-коллажи: фон пёстрый, поэтому всё подписанное получает подложку ---------- */
+[data-collage] .orb{display:none}
+[data-collage] #empty{gap:2px}
+[data-collage] #empty .hint,[data-collage] #empty .fmts,[data-collage] #ctlHint,[data-collage] #empty .link{
+  color:#fff;background:rgba(8,10,24,.66);backdrop-filter:blur(7px);border-radius:13px;
+  box-shadow:inset 0 0 0 1px rgba(255,255,255,.22),0 8px 26px rgba(0,0,0,.45)}
+[data-collage] #empty .hint{padding:7px 16px;font-weight:700;opacity:1}
+[data-collage] #empty .fmts{padding:7px 16px;opacity:1;color:#dfe6ff}
+[data-collage] #ctlHint{padding:9px 16px;margin:10px 0}
+[data-collage] #empty .link{padding:7px 16px;text-decoration-color:rgba(255,255,255,.6)}
+[data-collage] .pill{color:#fff;background:rgba(10,12,28,.74);
+  box-shadow:inset 0 0 0 2px var(--acc2),0 10px 30px rgba(0,0,0,.5),0 0 26px var(--accG)}
+[data-collage] .pill:hover{background:var(--acc)}
+[data-collage] .pill kbd{background:rgba(255,255,255,.18);color:#fff}
+[data-collage] header .title{padding:3px 12px;border-radius:10px;color:#fff;background:rgba(8,10,24,.6);backdrop-filter:blur(7px)}
+[data-collage] footer{background:rgba(8,10,24,.6);backdrop-filter:blur(8px)}
+[data-collage] footer .chip,[data-collage] footer .st{color:#fff}
+[data-collage] #ctlHint kbd{background:rgba(255,255,255,.2);color:#fff;box-shadow:inset 0 0 0 1px rgba(255,255,255,.35)}
+[data-collage] #ctlHint .rl{color:#ffd77a}
+
+
+/* ---------- игра по сети ---------- */
+.netGamesHead{display:flex;align-items:center;gap:12px;margin:2px 0 4px}
+.netGamesHead .sec{margin:0;padding:0;border:0;white-space:nowrap;flex:none}
+.netSearchWrap{position:relative;flex:1;min-width:120px;display:flex;align-items:center}
+.netSearchWrap .netSearch{height:28px;font-size:13px;padding:0 26px 0 10px;width:100%}
+.netSearchWrap .netSearch::-webkit-search-cancel-button{display:none}
+.netSearchClr{position:absolute;right:4px;width:20px;height:20px;border-radius:6px;display:none;align-items:center;justify-content:center;
+  color:var(--ink2);font-size:14px;line-height:1;background:transparent}
+.netSearchClr.show{display:inline-flex}
+.netSearchClr:hover{color:var(--ink);background:var(--btnH)}
+.netAlphabet{display:flex;flex-wrap:wrap;gap:3px;margin:5px 0 0;transition:opacity .12s}
+.netAlphabet.searching{opacity:.62}
+.netGridEmpty{grid-column:1 / -1;padding:18px 8px;text-align:center;color:var(--ink2);font-size:12.5px;font-weight:600}
+.netAlphabet button{min-width:21px;min-height:24px;padding:2px 4px;border-radius:5px;background:var(--btn);color:var(--ink);font-size:11px;font-weight:700}
+.netAlphabet button:first-child{padding-inline:6px}
+.netAlphabet button:hover:not(:disabled){background:var(--btnH)}
+.netAlphabet button.on{background:var(--accT);box-shadow:inset 0 0 0 1px var(--acc)}
+.netAlphabet button:disabled{opacity:.4;cursor:default}
+.netGrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));align-content:start;gap:8px;
+  max-height:clamp(132px,34vh,300px);overflow-y:auto;scrollbar-width:thin;scrollbar-color:var(--line2) transparent;
+  padding:3px 5px 4px 3px;margin:6px 0 4px}
+.netCard{display:flex;flex-direction:column;align-items:center;gap:6px;padding:6px;border-radius:12px;text-align:center;min-width:0;
+  background:var(--btn);box-shadow:inset 0 0 0 1px var(--line2);transition:.12s}
+.netCard:hover{background:var(--btnH);box-shadow:inset 0 0 0 1px var(--acc2)}
+.netCard.on{background:color-mix(in srgb,var(--acc) 18%,transparent);box-shadow:inset 0 0 0 3px var(--acc),0 0 22px var(--accG)}
+.netCard.on .netPic{box-shadow:inset 0 0 0 1px var(--acc2)}
+.netCard.on .netName{color:#fff}
+.netPic{aspect-ratio:1;border-radius:8px;background:#000 center/cover no-repeat;box-shadow:inset 0 0 0 1px var(--line2)}
+.netCard .netPic{width:min(100%,88px);flex:none}
+.netName{font-size:13.5px;font-weight:750;color:var(--ink)}
+.netCard .netName{font-size:12px;line-height:1.2;overflow-wrap:anywhere;max-width:100%}
+.netNote{font-size:11.5px;font-weight:600;color:var(--ink2)}
+.netHead{display:flex;gap:14px;align-items:center;margin:10px 0 2px}
+.netHead .netPic{width:88px;flex:none}
+.netRooms{display:flex;flex-direction:column;gap:6px;margin:6px 0}
+/* В низком окне можно прокрутить окно до списка комнат. */
+#netSheet .card{min-height:0}
+#netBody.pick{display:flex;flex-direction:column;min-height:0;flex:1 1 auto}
+#netBody.pick>*{flex:none}
+#netBody.pick .netRooms{flex:1 1 auto;min-height:128px;overflow-y:auto;padding-right:4px}
+.netRoomsHead{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.netRoomsHead .ib{padding:4px 12px;min-height:0}
+.netKeysLine{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:4px 0 8px;font-size:13px;color:var(--ink2)}
+.netKeysLine .kbd{font:750 12px var(--font);color:var(--ink);padding:4px 10px;border-radius:7px;background:var(--accT);box-shadow:inset 0 0 0 1px var(--line2)}
+.netKeysLine .rl{margin-left:6px;font-size:11px;letter-spacing:.4px;text-transform:uppercase;color:var(--ink3)}
+/* «НАЧАТЬ» посреди экрана игры, пока первый кадр на паузе */
+#netGo{position:absolute;inset:0;z-index:5;display:none;align-items:center;justify-content:center;pointer-events:none}
+#netGo.show{display:flex}
+.netGoCard{pointer-events:auto;display:flex;flex-direction:column;align-items:center;gap:8px;padding:22px 28px;border-radius:20px;
+  background:rgba(10,14,32,.72);box-shadow:inset 0 0 0 1px rgba(255,255,255,.18),0 20px 60px rgba(0,0,0,.5);backdrop-filter:blur(6px)}
+.netGoBtn{min-width:260px;height:66px;border-radius:16px;font-size:24px;font-weight:900;letter-spacing:3px;color:#fff;
+  background:var(--acc);box-shadow:inset 0 0 0 2px rgba(255,255,255,.35),0 0 30px var(--acc)}
+.netGoBtn:hover{filter:brightness(1.12)}
+.netGoNote{font-size:12px;color:#c8cff0;font-weight:700}
+.netGoWait{min-width:260px;height:66px;display:flex;align-items:center;justify-content:center;border-radius:16px;font-size:18px;font-weight:800;
+  color:#aab0cc;background:rgba(255,255,255,.06);box-shadow:inset 0 0 0 1px rgba(255,255,255,.18)}
+/* пауза в сетевой игре: сверху «Рестарт» (с согласия второго), ниже «ПРОДОЛЖИТЬ» */
+.netGoTitle{font-size:15px;font-weight:800;color:#fff;margin-bottom:2px;text-align:center}
+.netGoAsk{font-size:13px;font-weight:700;color:#ffd27a;text-align:center}
+.netGoRow{display:flex;gap:8px}
+.netGoSmall{height:34px;padding:0 16px;border-radius:10px;font-size:13px;font-weight:800;color:#e8ebff;
+  background:rgba(255,255,255,.08);box-shadow:inset 0 0 0 1px rgba(255,255,255,.25)}
+.netGoSmall:hover{background:rgba(255,255,255,.16)}
+.netGoSmall.on{color:#fff;background:var(--acc);box-shadow:inset 0 0 0 1px rgba(255,255,255,.35)}
+/* ---------- чат комнаты ---------- */
+/* окно комнаты: слева комната, справа чат */
+.netRow{display:flex;flex:1 1 auto;min-height:0}
+.netRow>#netBody{flex:1 1 auto;min-width:0}
+#netChatCol{display:none}
+#netSheet.room .card{width:min(880px,calc(100% - 28px))}
+#netSheet.room #netChatCol{display:flex;flex:none;width:280px;min-height:0;padding:10px 16px 16px 14px;border-left:1px solid var(--line)}
+@media (max-width:760px){
+  #netSheet.room .netRow{flex-direction:column;overflow:auto}
+  #netSheet.room #netChatCol{width:auto;height:240px;border-left:0;border-top:1px solid var(--line);padding:10px 18px 16px}
+}
+.netChat{display:flex;flex-direction:column;gap:8px;flex:1 1 auto;min-height:0;width:100%}
+.chatHead{display:flex;align-items:center;justify-content:space-between;gap:8px;color:var(--ink2);font-size:11.5px;font-weight:750;letter-spacing:.6px;text-transform:uppercase}
+.chatSysChk{display:inline-flex;align-items:center;gap:5px;cursor:pointer;text-transform:none;letter-spacing:0;font-size:11.5px;font-weight:650}
+.chatSysChk input{margin:0;width:13px;height:13px;accent-color:var(--acc);cursor:pointer}
+.netChat.noSys .chatMsg.sys{display:none}
+.chatList{flex:1 1 auto;min-height:90px;overflow-y:auto;display:flex;flex-direction:column;gap:3px;padding:8px 10px;border-radius:10px;
+  background:var(--well);box-shadow:inset 0 0 0 1px var(--line);font-size:13px;line-height:1.4;scrollbar-width:thin;user-select:text;-webkit-user-select:text}
+.chatMsg{color:var(--ink);overflow-wrap:anywhere}
+.chatMsg b{font-weight:800}
+.chatMsg.sys{color:var(--ink2);font-size:12px;font-style:italic}
+.chatForm{display:flex;gap:6px}
+.chatInp{flex:1;min-width:0;height:32px;padding:0 10px;border:0;border-radius:9px;font:inherit;font-size:13px;color:var(--ink);background:var(--field);
+  box-shadow:inset 0 0 0 1px var(--line2);outline:none}
+.chatInp:focus{box-shadow:inset 0 0 0 1px var(--acc2)}
+.chatSend{width:34px;height:32px;flex:none;border-radius:9px;color:#fff;background:var(--acc);font-size:14px}
+.chatSend:hover{filter:brightness(1.12)}
+/* чат поверх игры (экран «НАЧАТЬ» и пауза): всегда тёмный, на любой теме */
+#netChatSide{position:absolute;right:10px;top:62px;bottom:10px;width:min(290px,36%);z-index:6;display:none;padding:10px;border-radius:14px;
+  background:rgba(6,8,20,.84);box-shadow:inset 0 0 0 1px rgba(255,255,255,.16),0 12px 40px rgba(0,0,0,.45);backdrop-filter:blur(4px)}
+#netChatSide.show{display:flex}
+#netChatSide .chatHead{color:#aab0cc}
+#netChatSide .chatList{background:rgba(0,0,0,.35);box-shadow:inset 0 0 0 1px rgba(255,255,255,.12)}
+#netChatSide .chatMsg{color:#eef0ff}
+#netChatSide .chatMsg.sys{color:#9aa1c4}
+#netChatSide .chatInp{color:#fff;background:rgba(255,255,255,.07);box-shadow:inset 0 0 0 1px rgba(255,255,255,.22)}
+#netChatSide .chatInp::placeholder{color:#8a90b0}
+/* при чате справа карточку «НАЧАТЬ / ПРОДОЛЖИТЬ» сдвигаем влево, чтобы не налезала */
+#screenWrap:has(#netChatSide.show) #netGo{right:min(300px,37%)}
+.netRoom{display:grid;grid-template-columns:44px 1fr auto;gap:12px;align-items:center;padding:6px 12px 6px 6px;border-radius:12px;text-align:left;
+  background:var(--btn);box-shadow:inset 0 0 0 1px var(--line)}
+.netRoom:hover{background:var(--btnH);box-shadow:inset 0 0 0 1px var(--acc2)}
+.netRoomPic{width:44px;aspect-ratio:1;border-radius:8px;background:#000 center/cover no-repeat}
+.netSlot{display:grid;grid-template-columns:1fr auto auto;gap:12px;align-items:center;height:42px;padding:0 14px;margin:5px 0;border-radius:12px;
+  background:var(--well);box-shadow:inset 0 0 0 1px var(--line)}
+.netSlot.rdy{box-shadow:inset 0 0 0 1px var(--acc2);background:color-mix(in srgb,var(--acc) 14%,transparent)}
+.netSlot.empty{background:none;box-shadow:inset 0 0 0 1px var(--line);border-style:dashed}
+.netSlot.empty .netName{color:var(--ink2);font-weight:650;font-style:italic}
+.netTag{font-size:11.5px;font-weight:800;color:var(--ink2);text-transform:uppercase;letter-spacing:.4px}
+.netDevs{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:8px 0 4px}
+.netDev{height:40px;padding:0 16px;border-radius:12px;font-size:13.5px;font-weight:800;color:var(--ink);
+  background:var(--btn);box-shadow:inset 0 0 0 2px var(--line2);transition:.15s}
+.netDev:hover{background:var(--btnH);box-shadow:inset 0 0 0 2px var(--acc2)}
+.netDev.on{color:#fff;background:color-mix(in srgb,var(--acc) 42%,transparent);box-shadow:inset 0 0 0 2px var(--acc2),0 0 18px var(--accG)}
+.netDev.busy,.netDev.busy:hover{opacity:.34;color:var(--ink2);background:none;box-shadow:inset 0 0 0 1px var(--line);cursor:default}
+.netKeys{height:40px;margin-left:auto;padding:0 18px;border-radius:12px;font-size:13.5px;font-weight:800;color:var(--ink);
+  background:var(--well);box-shadow:inset 0 0 0 2px var(--line2);transition:.15s}
+.netKeys:hover{background:var(--btnH);box-shadow:inset 0 0 0 2px var(--acc2)}
+.netActs{display:grid;grid-template-columns:1fr 190px;gap:12px;margin:14px 0 6px}
+.netPlay{height:58px;border-radius:14px;font-size:19px;font-weight:850;letter-spacing:2px;color:var(--ink2);
+  background:var(--btn);box-shadow:inset 0 0 0 1px var(--line);transition:.15s}
+.netPlay.on{color:#fff;background:var(--acc);box-shadow:inset 0 0 0 3px var(--acc2),0 0 30px var(--accG)}
+.netPlay.on:hover{filter:brightness(1.12)}
+.netPlay:disabled{opacity:.45;cursor:default}
+.netRdy{height:58px;border-radius:14px;font-size:16px;font-weight:800;color:var(--ink);
+  background:var(--btn);box-shadow:inset 0 0 0 2px var(--line2);transition:.15s}
+.netRdy:hover{background:var(--btnH)}
+.netRdy.on{color:#fff;background:color-mix(in srgb,var(--acc) 42%,transparent);box-shadow:inset 0 0 0 2px var(--acc2),0 0 18px var(--accG)}
+.netExit{display:flex;justify-content:flex-end;align-items:center;gap:10px;margin:8px 0 2px}
+/* частота процессора в комнате: выбирает хост, у второго — только показ */
+.netCpu{display:flex;flex-direction:column;justify-content:center;gap:6px;min-width:0}
+.netCpuLab{color:var(--ink2);font-size:11px;font-weight:750;letter-spacing:.5px;text-transform:uppercase}
+.netCpuSl{width:100%;margin:0;accent-color:var(--acc)}
+.netCpuVal{font-size:14px;font-weight:800;color:var(--ink)}
+.cardFoot{flex:none;display:flex;justify-content:flex-end;padding:0 18px 16px}
+.card header{flex-wrap:nowrap}
+.netAsk{font-size:13.5px;font-weight:750;color:var(--ink)}
+.netOut{height:40px;min-width:120px;padding:0 18px;border-radius:12px;font-size:14px;font-weight:800;color:var(--ink);
+  background:var(--btn);box-shadow:inset 0 0 0 2px var(--line2);transition:.15s}
+.netOut:hover{background:var(--btnH);box-shadow:inset 0 0 0 2px var(--acc2)}
+.netOut.on{color:#fff;background:var(--acc);box-shadow:inset 0 0 0 2px var(--acc2)}
+.netSlot.rdy .netTag{color:var(--acc2)}
+/* сетевая игра: значок с пингом и выходом в правом верхнем углу экрана */
+#netHud{position:absolute;right:10px;top:10px;z-index:6;display:none;align-items:center;gap:8px;padding:4px;border-radius:12px;
+  background:rgba(10,16,34,.78);box-shadow:inset 0 0 0 1px rgba(255,255,255,.22);color:#e8ecff;font-size:12.5px;font-weight:800;backdrop-filter:blur(6px)}
+#netHud.show{display:flex}
+/* слева — плашка «через что связь», справа — пинг; ширины постоянные, ничего не прыгает */
+#netHud .netKind{height:24px;min-width:66px;display:flex;align-items:center;justify-content:center;padding:0 9px;border-radius:8px;font-size:11.5px;font-weight:850;letter-spacing:.3px;
+  color:#c8d2ff;background:rgba(255,255,255,.07);box-shadow:inset 0 0 0 1px rgba(255,255,255,.22)}
+#netHud .netKind[data-k=rtc]{color:#3ddc84;background:rgba(61,220,132,.12);box-shadow:inset 0 0 0 1px rgba(61,220,132,.6)}
+#netHud .netKind[data-k=fb]{color:#ffc93d;background:rgba(255,201,61,.10);box-shadow:inset 0 0 0 1px rgba(255,201,61,.5)}
+#netHud .netKind[data-k=ip]{color:#cfa8ff;background:rgba(170,120,255,.12);box-shadow:inset 0 0 0 1px rgba(170,120,255,.5)}
+#netHud .netPing{display:flex;align-items:center;justify-content:flex-end;gap:5px;min-width:70px;font-variant-numeric:tabular-nums}
+#netHud .netPing b{min-width:3ch;text-align:right;font-weight:850}
+#netHud .netPing small{font-size:11px;font-weight:700;color:#aab3d6}
+#netHud i{width:8px;height:8px;border-radius:50%;background:#8a93b8;flex:none}
+#netHud[data-q=good] i{background:#3ddc84;box-shadow:0 0 8px #3ddc84}
+#netHud[data-q=mid] i{background:#ffc93d;box-shadow:0 0 8px #ffc93d}
+#netHud[data-q=bad] i{background:#ff5470;box-shadow:0 0 8px #ff5470}
+#netQuit,#netPause{display:flex;align-items:center;gap:5px;height:24px;padding:0 9px 0 7px;border-radius:9px;color:#fff;font-size:12px;font-weight:800;
+  background:rgba(255,255,255,.08);box-shadow:inset 0 0 0 1px rgba(255,255,255,.25)}
+#netQuit:hover{background:rgba(255,84,112,.35);box-shadow:inset 0 0 0 1px #ff5470}
+#netPause:hover{background:rgba(79,107,255,.4);box-shadow:inset 0 0 0 1px var(--acc2)}
+#netQuit svg,#netPause svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.fs #netHud{right:52px;top:12px}
+/* «Вы точно хотите прервать сетевую игру?» */
+#netConfirm{position:absolute;inset:0;z-index:78;display:none;align-items:center;justify-content:center;background:var(--veil);backdrop-filter:blur(4px)}
+#netConfirm.show{display:flex}
+#netConfirm .card{width:min(440px,calc(100% - 40px));padding:20px 22px 16px;border-radius:18px}
+.netQ{font-size:17px;font-weight:850;color:var(--ink);margin-bottom:6px}
+/* статус сети: точка на значке в заголовке и строка в окне сети */
+#bNet{position:relative}
+#bNet[data-net]:not([data-net=off])::after{content:'';position:absolute;right:3px;top:3px;width:8px;height:8px;border-radius:50%;box-shadow:0 0 0 2px var(--base)}
+#bNet[data-net=on]::after{background:#3ddc84;box-shadow:0 0 0 2px var(--base),0 0 8px #3ddc84}
+#bNet[data-net=reconn]::after{background:#ffc93d;animation:netBlink 1s infinite}
+#bNet[data-net=down]::after{background:#ff5470;box-shadow:0 0 0 2px var(--base),0 0 8px #ff5470}
+@keyframes netBlink{50%{opacity:.25}}
+.netStat{display:flex;align-items:center;gap:7px;margin:0 12px 0 0;font-size:12.5px;font-weight:800;color:var(--ink2)}
+.netStat>i{width:8px;height:8px;border-radius:50%;background:#8a93b8}
+.netStat[data-net=on]>i{background:#3ddc84;box-shadow:0 0 8px #3ddc84}.netStat[data-net=on]{color:var(--ink)}
+.netStat[data-net=p2p]>i{background:#3ddc84;box-shadow:0 0 8px #3ddc84}.netStat[data-net=p2p]{color:#3ddc84}
+#bNet[data-net=p2p]::after{background:#3ddc84;box-shadow:0 0 0 2px var(--base),0 0 8px #3ddc84}
+.netStat[data-net=reconn]>i{background:#ffc93d;animation:netBlink 1s infinite}
+.netStat[data-net=down]>i{background:#ff5470;box-shadow:0 0 8px #ff5470}
+/* имя игрока в шапке окна сети */
+.netNickBox{display:inline-flex;align-items:center;height:30px;margin-left:12px;border-radius:9px;background:var(--well);
+  box-shadow:inset 0 0 0 1px var(--line2);overflow:hidden;min-width:0;max-width:210px;transition:box-shadow .12s,opacity .15s}
+.netNickBox:focus-within{box-shadow:inset 0 0 0 2px var(--acc2)}
+.netNickBox>span{flex:none;padding:0 7px 0 9px;font-size:11px;font-weight:750;letter-spacing:.4px;text-transform:uppercase;
+  color:var(--ink2);border-right:1px solid var(--line);line-height:30px;user-select:none}
+.netNickBox>input{width:128px;min-width:68px;flex:1;height:100%;padding:0 9px;border:0;outline:0;background:transparent;
+  font:inherit;font-size:13px;font-weight:700;color:var(--ink)}
+.netNickBox>input::placeholder{color:var(--ink2);font-weight:600;opacity:.8}
+.netNickBox.lock{opacity:.65}
+.netNickBox.lock>input{cursor:default}
+@media (max-width:660px){
+  .netNickBox{margin-left:8px;max-width:155px}
+  .netNickBox>span{display:none}
+  .netNickBox>input{width:110px}
+}
+/* способ связи: кнопка в заголовке окна сети и выпадающий список */
+.netModeBtn{display:flex;align-items:center;gap:7px;height:30px;padding:0 10px 0 12px;margin-right:12px;border-radius:9px;font-size:12.5px;font-weight:800;
+  color:var(--ink);background:var(--btn);box-shadow:inset 0 0 0 1px var(--line2);transition:.15s;white-space:nowrap}
+.netModeBtn:hover{background:var(--btnH);box-shadow:inset 0 0 0 1px var(--acc2)}
+.netModeBtn small{font-size:11.5px;font-weight:650;color:var(--ink2)}
+.netModeBtn svg{width:10px;height:10px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;color:var(--ink2)}
+.netModeBtn.lock{opacity:.55;cursor:default}.netModeBtn.lock svg{display:none}
+#netModeMenu{top:44px;right:46px;width:330px;max-width:330px}
+.netModeIt .netModeTx{display:flex;flex-direction:column;gap:2px;min-width:0}
+.netModeIt .netModeTx b{font-size:13px;font-weight:800}
+.netModeIt .netModeTx span{font-size:11.5px;font-weight:600;color:var(--ink2);line-height:1.35;white-space:normal}
+.menu button.netModeIt{align-items:flex-start;padding:8px 10px}
+.menu button.netModeIt.on::after{margin-top:1px}
+/* «По IP»: адрес хоста и состояние порта */
+.netIpCard{display:flex;flex-direction:column;gap:5px;margin:6px 0 10px;padding:10px 12px;border-radius:12px;background:var(--well);box-shadow:inset 0 0 0 1px var(--line)}
+.netIpAddr{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.netIpAddr b{font-size:17px;font-weight:850;color:var(--ink);letter-spacing:.3px;user-select:text}
+.netIpCap{font-size:11px;font-weight:800;letter-spacing:.4px;text-transform:uppercase;color:var(--ink3)}
+.netIpLine{font-size:12px;font-weight:600;color:var(--ink2);line-height:1.45}
+.netIpLine[data-q=ok],#netIpNote[data-q=ok]{color:#3ddc84}
+.netIpLine[data-q=bad],#netIpNote[data-q=bad]{color:#ff7088}
+.netIpLine[data-q=mid]{color:#ffc93d}
+.netPath{color:var(--ink)}
+.netIpRow .ib{height:36px;padding:0 14px}
+.netIpRow .ib.on{color:#fff;background:color-mix(in srgb,var(--acc) 42%,transparent);box-shadow:inset 0 0 0 1px var(--acc2)}
+/* связь потеряна / перезаход — карточка поверх экрана игры */
+#netDrop{position:absolute;inset:0;z-index:7;display:none;align-items:center;justify-content:center;border-radius:10px;background:rgba(5,8,20,.55);backdrop-filter:blur(3px)}
+#netDrop.show{display:flex}
+#netDrop .card{width:min(460px,calc(100% - 40px));padding:20px 22px 16px;border-radius:18px}
+/* сетевая игра ждёт «Начать игру»: первый кадр игры на паузе и затемнён, окно сети поверх без размытия */
+#screenWrap.netHold canvas{filter:brightness(calc(.38 * var(--lens,1))) saturate(.7)}
+#netSheet.staged{background:rgba(4,6,16,.35);backdrop-filter:none}
+/* кнопка «Рестарт» под значком пинга */
+#netRestart{position:absolute;right:10px;top:50px;z-index:6;display:none;align-items:center;gap:6px;height:28px;padding:0 11px 0 9px;border-radius:10px;
+  background:rgba(10,16,34,.78);box-shadow:inset 0 0 0 1px rgba(255,255,255,.22);color:#e8ecff;font-size:12.5px;font-weight:800;backdrop-filter:blur(6px)}
+#netRestart.show{display:flex}
+#netRestart:hover{background:rgba(79,107,255,.45);box-shadow:inset 0 0 0 1px var(--acc2)}
+#netRestart svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.fs #netRestart{right:52px;top:52px}
+.netActs .netOnly{flex:1}
+.netOnly{display:flex;align-items:center;justify-content:center;min-height:56px;border-radius:14px;padding:0 16px;font-weight:800;color:var(--ink2);
+  box-shadow:inset 0 0 0 1px var(--line,rgba(255,255,255,.15));text-align:center}
+/* надпись на стартовом экране после обрыва */
+#netMsg{padding:9px 18px;border-radius:12px;font-size:14.5px;font-weight:800;color:#fff;background:rgba(150,30,55,.72);
+  box-shadow:inset 0 0 0 1px #ff5470,0 0 24px rgba(255,84,112,.35);backdrop-filter:blur(6px)}
+
+/* ---------- game catalogue ---------- */
+.cat{position:absolute;inset:0;z-index:55;display:none;flex-direction:column;background:var(--veil);backdrop-filter:blur(10px)}
+.cat.on{display:flex}
+/* Plus — улучшенные версии игр */
+.plusBtn{margin-left:6px;color:var(--acc2)}
+.plusBtn svg{stroke:currentColor;fill:none;stroke-linejoin:round}
+.plusSub{font-size:12.5px;font-weight:650;color:var(--ink2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.plusList{flex:1;overflow:auto;padding:16px 18px;display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,360px));gap:16px;align-content:start}
+.plusCard{background:var(--card);box-shadow:inset 0 0 0 1px var(--line2),0 8px 24px var(--shadow);border-radius:16px;padding:12px;display:flex;flex-direction:column;gap:6px}
+.plusPic{position:relative;border-radius:10px;overflow:hidden;background:#000;aspect-ratio:4/3}
+.plusPic img{width:100%;height:100%;display:block;image-rendering:pixelated}
+.plusTag{position:absolute;top:8px;left:8px;padding:2px 8px;border-radius:7px;font-size:11px;font-weight:800;letter-spacing:1px;color:#fff;
+  background:linear-gradient(135deg,var(--acc),var(--acc2));box-shadow:0 0 14px var(--accG)}
+.plusCard h3{margin:4px 0 0;font-size:17px;font-weight:800}
+.plusYr{font-size:12px;font-weight:650;color:var(--ink2)}
+.plusCard p{margin:2px 0 4px;font-size:13px;line-height:1.45;font-weight:600}
+.plusBtns{display:flex;gap:8px;flex-wrap:wrap}
+.plusGo{box-shadow:inset 0 0 0 1px var(--acc2)}
+.netAlphabet .plusTab{padding:0 10px;color:var(--acc2);font-weight:800}
+.plusTempo{display:flex;align-items:center;gap:10px;margin:2px 0 6px;font-size:12.5px;font-weight:700}
+.plusTempo input{flex:1;accent-color:var(--acc2);min-width:80px}
+.plusTv{min-width:104px;text-align:right;font-variant-numeric:tabular-nums}
+/* верхняя часть каталога — своя непрозрачная подложка, чтобы не сливалась с обоями */
+.catTop{flex:none;background:var(--card);box-shadow:inset 0 0 0 1px var(--line2),0 10px 30px var(--shadow);
+  border-radius:0 0 16px 16px;padding-bottom:9px;margin-bottom:6px}
+.catHead{height:52px;display:flex;align-items:center;gap:10px;padding:0 12px 0 18px}
+.catHead h2{margin:0;font-size:16px;font-weight:750;white-space:nowrap}
+.catSearch{flex:1;height:32px;min-width:60px;border:0;outline:0;border-radius:9px;padding:0 12px;font:inherit;font-size:13.5px;font-weight:650;
+  color:var(--ink);background:var(--well);box-shadow:inset 0 0 0 1px var(--line2)}
+.catSearch:focus{box-shadow:inset 0 0 0 2px var(--acc2)}
+.catAll{flex:none;height:32px;padding:0 12px 0 10px;border-radius:9px;font-size:12.5px;font-weight:750;color:var(--ink2);
+  background:var(--btn);box-shadow:inset 0 0 0 1px var(--line2);transition:.12s;white-space:nowrap}
+.catAll::before{content:'';display:inline-block;width:13px;height:13px;margin-right:7px;vertical-align:-2px;border-radius:4px;
+  box-shadow:inset 0 0 0 2px var(--line2)}
+.catAll:hover{color:var(--ink);background:var(--btnH)}
+.catAll.on{color:#fff;background:var(--sel);box-shadow:inset 0 0 0 1px var(--acc2)}
+.catAll.on::before{background:var(--acc);box-shadow:inset 0 0 0 2px var(--acc)}
+.catSearch::placeholder{color:var(--ink2);font-weight:600}
+.catTabs{display:flex;flex-wrap:wrap;gap:5px;padding:0 14px}
+.catTab{height:28px;min-width:30px;padding:0 11px;border-radius:9px;font-weight:800;font-size:13px;color:var(--ink);
+  background:var(--btn);box-shadow:inset 0 0 0 1px var(--line2);transition:.12s}
+.catTab:hover{color:var(--ink);background:var(--btnH);box-shadow:inset 0 0 0 1px var(--acc2)}
+.catTab.on{color:#fff;background:var(--acc);box-shadow:0 0 16px var(--accG)}
+.catTab.empty{color:var(--ink2);opacity:.55;cursor:default;background:none;box-shadow:inset 0 0 0 1px var(--line)}
+.catTab.big{letter-spacing:.5px}
+.catTab.big.on{box-shadow:0 0 18px var(--accG)}
+.catGrid{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;padding:2px 14px 10px;align-content:start;cursor:grab}
+.catGrid.drag{cursor:grabbing}
+.catGrid::-webkit-scrollbar{width:16px}
+.catGrid::-webkit-scrollbar-track{background:transparent}
+.catGrid::-webkit-scrollbar-thumb{background:var(--line2);border-radius:9px;border:4px solid transparent;background-clip:content-box;min-height:44px}
+.catGrid::-webkit-scrollbar-thumb:hover{background:var(--acc2);background-clip:content-box;border:3px solid transparent}
+.catGrid::-webkit-scrollbar-thumb:active{background:var(--acc);background-clip:content-box;border:3px solid transparent}
+.catCard{background:var(--btn);box-shadow:inset 0 0 0 1px var(--line);transition:.12s;border-radius:12px}
+.catCard:hover{background:var(--btnH);box-shadow:inset 0 0 0 1px var(--acc2)}
+.catCard.wait{opacity:.5}
+.catPic{border-radius:8px;background:#000 center/cover no-repeat;box-shadow:inset 0 0 0 1px var(--line2)}
+.catPic.nopic{background:var(--well)}
+/* картинка ещё не пришла — по пустому окошку бежит блик (видно, что идёт загрузка); пришла — плавно проявляется */
+.catPic:not(.has):not(.nopic){background-image:linear-gradient(100deg,transparent 35%,rgba(255,255,255,.06) 50%,transparent 65%);background-size:250% 100%;animation:catShim 1.6s linear infinite}
+.catCard.ld .catPic:not(.has){background-image:linear-gradient(100deg,transparent 30%,color-mix(in srgb,var(--acc) 30%,transparent) 50%,transparent 70%);animation-duration:.9s}
+@keyframes catShim{from{background-position:120% 0}to{background-position:-20% 0}}
+.catPic.has{animation:catIn .3s ease-out}
+@keyframes catIn{from{opacity:.15}to{opacity:1}}
+.catName{font-weight:650;color:var(--ink);line-height:1.25}
+
+/* вид 1 — плитки */
+.catGrid.tiles{display:grid;gap:10px;grid-template-columns:repeat(auto-fill,minmax(112px,1fr))}
+.catGrid.tiles .catCard{display:flex;flex-direction:column;gap:5px;padding:6px;text-align:center}
+.catGrid.tiles .catCard:hover{transform:translateY(-1px)}
+.catGrid.tiles .catPic{aspect-ratio:4/3}
+.catGrid.tiles .catName{font-size:11.5px;max-height:2.5em;overflow:hidden}
+
+/* вид 2 — строки: название, сразу справа значок, дальше пусто */
+.catGrid.rows{display:flex;flex-direction:column;gap:5px;align-items:flex-start}
+.catGrid.rows .catCard{display:flex;align-items:center;gap:10px;padding:5px;border-radius:12px;text-align:left}
+.catGrid.rows .catPic{width:87px;height:66px;flex:none;order:2}
+.catGrid.rows .catName{font-size:14px;font-weight:700;width:206px;flex:none;order:1;padding-left:9px;
+  line-height:1.2;max-height:3.6em;overflow:hidden;overflow-wrap:anywhere}
+
+/* вид 3 — блоки в несколько столбцов: название слева, значок справа */
+.catGrid.blocks{display:grid;gap:8px;grid-template-columns:repeat(auto-fill,minmax(300px,1fr))}
+.catGrid.blocks .catCard{display:flex;align-items:center;gap:10px;padding:5px 5px 5px 12px;border-radius:12px;text-align:left}
+.catGrid.blocks .catPic{width:87px;height:66px;flex:none;order:2}
+.catGrid.blocks .catName{font-size:13.5px;font-weight:700;flex:1;min-width:0;order:1;
+  line-height:1.2;max-height:3.6em;overflow:hidden;overflow-wrap:anywhere}
+
+/* вид 4 — только названия, крупный значок посередине по щелчку */
+.catGrid.names{display:flex;flex-direction:column;gap:2px;align-items:flex-start}
+.catGrid.names .catCard{display:flex;align-items:center;padding:6px 12px;border-radius:9px;
+  background:none;box-shadow:inset 0 0 0 1px transparent;text-align:left}
+.catGrid.names .catCard:hover{background:var(--btn);box-shadow:inset 0 0 0 1px var(--line)}
+.catGrid.names .catPic{display:none}
+.catGrid.names .catCard.open{background:none;box-shadow:none}
+.catGrid.names .catCard.open .catName{color:var(--acc2);text-shadow:0 0 14px var(--accG)}
+.catGrid.names .catCard.open .catName{color:#fff}
+.catGrid.names .catName{font-size:13.5px}
+
+/* всплывающий значок поверх списка */
+.catPeek{position:absolute;inset:0;z-index:5;display:none;align-items:center;justify-content:center;pointer-events:none;
+  background:radial-gradient(closest-side,var(--veil),transparent 80%)}
+.catPeek.on{display:flex}
+.catPeekBox{pointer-events:auto;display:flex;flex-direction:column;align-items:center;gap:9px;padding:12px 14px 14px;border-radius:18px;
+  background:var(--card);box-shadow:inset 0 0 0 1px var(--line2),0 30px 90px var(--shadow);transition:.12s}
+.catPeekBox:hover{box-shadow:inset 0 0 0 2px var(--acc2),0 30px 90px var(--shadow)}
+.catPeekBox.hot{box-shadow:inset 0 0 0 2px var(--acc),0 0 30px var(--accG)}
+.catPeekPic{width:min(528px,66vw);aspect-ratio:4/3;border-radius:12px;background:#000 center/cover no-repeat;
+  box-shadow:inset 0 0 0 1px var(--line2)}
+.catPeekPic.nopic{background:var(--well)}
+.catPeekName{font-size:15px;font-weight:750;color:#fff}
+.catInfo{flex:none;height:30px;display:flex;align-items:center;padding:0 18px;font-size:12.5px;font-weight:700;color:var(--ink);
+  background:var(--card);box-shadow:inset 0 0 0 1px var(--line);border-radius:12px 12px 0 0}
+
+/* ---------- sheets ---------- */
+#sheet,#picker,#netSheet{position:absolute;inset:0;z-index:62;display:none;align-items:center;justify-content:center;background:var(--veil);backdrop-filter:blur(6px)}
+#picker{z-index:70}
+#netSheet{z-index:58}
+#sheet.show,#picker.show,#netSheet.show{display:flex}
+.card{width:min(680px,calc(100% - 28px));max-height:calc(100% - 28px);display:flex;flex-direction:column;border-radius:18px;
+  background:var(--card);box-shadow:inset 0 0 0 1px var(--line2),0 30px 90px var(--shadow)}
+.card header{height:52px;padding:0 12px 0 18px}
+.card h2{margin:0;font-size:16px;font-weight:750;white-space:nowrap}
+.card{width:min(720px,calc(100% - 28px))}
+.ib b{font-weight:700;font-size:12.5px;color:var(--ink)}
+.seg{display:inline-flex;padding:3px;border-radius:11px;background:var(--well);box-shadow:inset 0 0 0 1px var(--line);gap:2px;flex-wrap:wrap}
+.seg button{height:29px;padding:0 12px;border-radius:8px;color:var(--ink);font-weight:700;font-size:13px}
+.seg button:hover{color:var(--ink)}
+.seg button.sel{color:#fff;background:var(--sel);box-shadow:0 0 16px var(--accG)}
+.body{padding:4px 18px 16px;overflow:auto}
+.body::-webkit-scrollbar{width:14px}
+.body::-webkit-scrollbar-track{background:transparent}
+.body::-webkit-scrollbar-thumb{background:var(--line2);border-radius:8px;border:4px solid transparent;background-clip:content-box;min-height:40px}
+.body::-webkit-scrollbar-thumb:hover{background:var(--acc2);background-clip:content-box;border:3px solid transparent}
+.body::-webkit-scrollbar-thumb:active{background:var(--acc);background-clip:content-box;border:3px solid transparent}
+.row0{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.lbl{color:var(--ink);font-size:13px;font-weight:650;min-width:92px}
+.dev{color:var(--ink);font-size:13px;font-weight:550;line-height:1.5;margin:2px 0 6px}
+.dev b{color:var(--ink);font-weight:600}
+.binds{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 14px}
+.bind{display:flex;align-items:center;gap:8px;height:36px;padding:0 6px 0 10px;border-radius:10px;background:var(--field);box-shadow:inset 0 0 0 1px var(--line);transition:box-shadow .1s,background .1s}
+.bind.act{background:var(--accT);box-shadow:inset 0 0 0 1px var(--acc2),0 0 16px var(--accG)}
+.bind .in{min-width:74px;font-weight:700;font-size:13px;color:var(--ink)}
+.bind .tg.capk{color:var(--warn);box-shadow:inset 0 0 0 1px var(--warn);background:none}
+.bind .in.key{min-width:0;height:26px;padding:0 9px;border-radius:7px;background:var(--btn);box-shadow:inset 0 0 0 1px var(--line2);font-size:12px}
+.bind .in.key.cap{color:var(--warn);box-shadow:inset 0 0 0 1px var(--warn)}
+.bind .ar{color:var(--ink3)}
+.bind .tg{margin-left:auto;height:26px;padding:0 10px;border-radius:8px;font-weight:700;font-size:12.5px;color:var(--ink);background:var(--accT);box-shadow:inset 0 0 0 1px var(--line2)}
+.bind .tg.k{box-shadow:inset 0 0 0 1px var(--ok)}
+.bind .tg.none{color:var(--ink3);background:none;box-shadow:inset 0 0 0 1px var(--line)}
+.bind .tg:hover{filter:brightness(1.2)}
+.bind .del{width:22px;height:22px;border-radius:6px;color:var(--ink3)}.bind .del:hover{color:#ff6060}
+.keyboardBinds{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 14px}
+.keyColumn{min-width:0;display:grid;align-content:start;justify-items:stretch;gap:6px}
+.keyColumnTitle,.keyColumn>.chk{justify-self:center;height:27px;display:inline-flex;align-items:center;font-size:12px;font-weight:700}
+.keyList{display:grid;gap:5px;min-width:0;margin:0;padding:0;border:0}
+.keyList .bind{height:32px;gap:6px;padding-left:7px}
+.keyList .in.key{flex:none;white-space:nowrap;padding-inline:7px}
+.keyList .tg{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding-inline:7px}
+#sheet[data-pane="kb"] :is(.dev,.row0){text-align:center;justify-content:center}
+#sheet[data-pane="kb"] .bind button:disabled{cursor:default}
+.note{color:var(--ink2);font-size:12.5px;font-weight:550;line-height:1.55;margin-top:12px}
+.sec{color:var(--ink2);font-size:11.5px;font-weight:750;letter-spacing:.6px;text-transform:uppercase;margin:14px 0 2px;padding-top:10px;border-top:1px solid var(--line)}
+.sec:first-child{border-top:0;margin-top:2px;padding-top:0}
+.row0{margin:8px 0}
+.chk{display:inline-flex;align-items:center;gap:7px;height:28px;padding:0 10px 0 8px;border-radius:8px;background:var(--field);box-shadow:inset 0 0 0 1px var(--line);color:var(--ink);font-size:13px;font-weight:650}
+button.chk::before{content:"";width:14px;height:14px;border-radius:4px;box-shadow:inset 0 0 0 1.5px var(--line2);flex:none}
+button.chk.on::before{background:var(--acc) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 6.2l2.4 2.4 4.6-5' fill='none' stroke='white' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center/12px no-repeat;box-shadow:none}
+label.chk{position:relative;cursor:pointer}
+.chk input{position:absolute;width:14px;height:14px;margin:0;opacity:0;cursor:inherit}
+.checkMark{width:14px;height:14px;flex:none;display:grid;place-items:center;border:1px solid var(--line2);border-radius:4px;background:var(--well)}
+.chk input:checked + .checkMark{border-color:var(--acc);background:var(--acc)}
+.chk input:checked + .checkMark::after{content:"";width:7px;height:4px;border:solid #fff;border-width:0 0 2px 2px;transform:translateY(-.5px) rotate(-45deg)}
+.chk input:focus-visible + .checkMark{outline:2px solid var(--acc2);outline-offset:2px}
+#ctlHint .chk{height:25px;font-size:12px}
+#sheet[data-pane="set"] > .card{width:min(500px,calc(100% - 24px))}
+#sheet[data-pane="set"] header{display:grid;grid-template-columns:28px 1fr 28px;row-gap:5px;height:auto;padding:10px 12px 8px}
+#sheet[data-pane="set"] header .sp{display:none}
+#sheet[data-pane="set"] h2{grid-area:1/2;text-align:center}
+#sheet[data-pane="set"] #bCtlClose{grid-area:1/3}
+#sheet[data-pane="set"] #tabs{grid-area:2/1/auto/4;justify-self:center;justify-content:center}
+#sheet[data-pane="set"] #tabs button{height:26px;padding-inline:9px}
+#sheet[data-pane="set"] .body{text-align:center;padding:2px 14px 14px}
+#sheet[data-pane="set"] .sw{max-width:374px;margin:5px auto 9px;gap:6px}
+#sheet[data-pane="set"] .sw button{aspect-ratio:1.65}
+#sheet[data-pane="set"] .row0:not(.sl){justify-content:center;margin-block:5px}
+#sheet[data-pane="set"] .note{margin-top:5px}
+/* Advanced Settings — отдельное окно поверх настроек; кнопка в заголовке настроек, справа от названия */
+#bAdv{display:none;height:26px;padding:0 10px;font-size:12px;font-weight:700;color:var(--ink)}
+#sheet[data-pane="set"] #bAdv{display:inline-flex;grid-area:1/2;justify-self:end}
+#advSheet{position:absolute;inset:0;z-index:66;display:none;align-items:center;justify-content:center;background:var(--veil);backdrop-filter:blur(4px)}
+#advSheet.show{display:flex}
+#advSheet > .card{width:min(420px,calc(100% - 28px))}
+#advSheet header{display:grid;grid-template-columns:28px 1fr 28px;height:auto;padding:10px 12px 6px}
+#advSheet h2{grid-column:2;text-align:center}
+#advSheet #bAdvClose{grid-column:3}
+#advBody{padding:2px 18px 16px}
+/* ---------- feedback modal (баг-репорт и пожелания) ---------- */
+#fbSheet{position:absolute;inset:0;z-index:72;display:none;align-items:center;justify-content:center;background:var(--veil);backdrop-filter:blur(5px)}
+#fbSheet.show{display:flex}
+#fbSheet > .card{width:min(460px,calc(100% - 28px))}
+#fbSheet header{display:grid;grid-template-columns:28px 1fr 28px;height:auto;padding:12px 12px 6px}
+#fbSheet h2{grid-column:2;text-align:center}
+#fbSheet #bFbClose{grid-column:3}
+#fbBody{display:flex;flex-direction:column;gap:10px;padding:6px 18px 16px}
+.fbArea{width:100%;min-height:110px;max-height:240px;resize:vertical;padding:10px 12px;border:0;border-radius:11px;font:inherit;font-size:13.5px;line-height:1.45;
+  color:var(--ink);background:var(--field);box-shadow:inset 0 0 0 1px var(--line2);outline:none;user-select:text;-webkit-user-select:text}
+.fbArea:focus,.fbInp:focus{box-shadow:inset 0 0 0 2px var(--acc2)}
+.fbInp{width:100%;height:34px;padding:0 12px;border:0;border-radius:10px;font:inherit;font-size:13px;color:var(--ink);background:var(--field);
+  box-shadow:inset 0 0 0 1px var(--line2);outline:none;user-select:text;-webkit-user-select:text}
+.fbArea::placeholder,.fbInp::placeholder{color:var(--ink3)}
+.fbMeta{font-size:11.5px;color:var(--ink2);line-height:1.4}
+.fbFoot{display:flex;align-items:center;gap:10px;margin-top:2px}
+.fbSt{flex:1;min-width:0;font-size:12px;font-weight:650;color:var(--ink2)}
+.fbSt.ok{color:var(--ok)}
+.fbSt.err{color:#ff6b6b}
+.fbSend{height:34px;padding:0 18px;border-radius:10px;color:#fff;background:var(--acc);box-shadow:inset 0 0 0 1px rgba(255,255,255,.22)}
+.fbSend:hover:not(:disabled){filter:brightness(1.12);background:var(--acc);color:#fff}
+.fbSend b{color:#fff}
+#advBody .sec:first-child{margin-top:2px;padding-top:0;border-top:0}
+#advBody .row0.sl{grid-template-columns:108px minmax(0,1fr) 46px;gap:8px}
+#advBody .sl .lbl{justify-self:start}
+#advBody .sl input{width:100%;min-width:0}
+#advBody .chk{height:auto;min-height:28px;padding-block:5px;margin:4px 0;text-align:left}
+#advBody .note{margin-top:3px;font-size:11.5px}
+@media (max-width:650px){
+  #sheet[data-pane="kb"] header{display:grid;grid-template-columns:28px 1fr 28px;row-gap:5px;height:auto;padding:8px 10px}
+  #sheet[data-pane="kb"] header .sp{display:none}
+  #sheet[data-pane="kb"] h2{grid-area:1/2;text-align:center}
+  #sheet[data-pane="kb"] #bCtlClose{grid-area:1/3}
+  #sheet[data-pane="kb"] #tabs{grid-area:2/1/auto/4;justify-self:center;justify-content:center}
+  #sheet[data-pane="kb"] #tabs button{height:26px;padding-inline:8px}
+}
+@media (max-width:480px){
+  .keyboardBinds{grid-template-columns:1fr}
+}
+.frow{display:grid;grid-template-columns:106px 1fr 34px;gap:7px;align-items:center;height:29px;padding:0 8px;border-radius:9px;box-shadow:inset 0 0 0 2px transparent}
+.frow:hover{background:var(--btn)}
+.frow.on{background:color-mix(in srgb,var(--acc) 22%,transparent);box-shadow:inset 0 0 0 1px var(--acc2)}
+.frow.on .fname{color:#fff}
+.frow.on b{color:var(--ink)}
+.fname{text-align:left;font-size:12.5px;font-weight:700;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.frow input[type=range]{width:100%;height:4px}
+.frow input[type=range]::-webkit-slider-thumb{width:11px;height:11px}
+.frow b{font-size:11.5px;font-weight:750;color:var(--ink2);text-align:right}
+.frow.plain,.frow.plain:hover{background:none;box-shadow:none}
+.frow.plain input[type=range]{width:118px;justify-self:start}
+.val{color:var(--ink);font-weight:750;font-size:13px;min-width:74px}
+.row0.sl{display:grid;grid-template-columns:auto minmax(90px,1fr) 62px;gap:10px;align-items:center;flex-wrap:nowrap;margin:7px 0}
+.row0.sl .lbl{min-width:0;white-space:nowrap}
+.row0.sl .val{min-width:0;text-align:right}
+select{font:inherit;font-size:13px;font-weight:650;color:var(--ink);background:var(--field);border:0;box-shadow:inset 0 0 0 1px var(--line2);border-radius:8px;height:30px;padding:0 8px;outline:none;max-width:100%}
+select option{background:var(--panel);color:var(--ink)}
+.keys{display:flex;flex-wrap:wrap;gap:5px;margin-left:auto;justify-content:flex-end}
+.bind.tall{height:auto;min-height:36px;padding:5px 6px 5px 10px}
+.kc{height:24px;padding:0 8px;border-radius:7px;background:var(--btn);box-shadow:inset 0 0 0 1px var(--line2);font-size:12px;font-weight:600;color:var(--ink)}
+.kc:hover{box-shadow:inset 0 0 0 1px #ff6b6b;color:#ff6b6b;text-decoration:line-through}
+.kc.addk{color:var(--acc2);font-weight:700}.kc.addk:hover{text-decoration:none;color:var(--ink);box-shadow:inset 0 0 0 1px var(--acc2)}
+.kc.cap{color:var(--warn);box-shadow:inset 0 0 0 1px var(--warn)}
+.add{margin-top:8px}
+.kb{display:grid;gap:6px;margin-top:6px}
+.kr{display:grid;grid-template-columns:repeat(10,minmax(0,1fr));gap:6px}
+.k{position:relative;height:42px;border-radius:9px;background:var(--field);box-shadow:inset 0 0 0 1px var(--line);font-weight:650;font-size:13px;color:var(--ink)}
+.k.w{font-size:10.5px}
+.k:hover{background:var(--accT);box-shadow:inset 0 0 0 1px var(--acc2)}
+.k.sel{background:var(--sel);color:#fff}
+.k em{position:absolute;right:-3px;top:-6px;font-style:normal;font-size:9.5px;font-weight:700;padding:1px 5px;border-radius:7px;background:var(--ok);color:#04220f;white-space:nowrap;max-width:140%;overflow:hidden;text-overflow:ellipsis}
+.kemp{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px}
+.kemp .k{box-shadow:inset 0 0 0 1px var(--ok)}
+.cap2{color:var(--ink3);font-size:11px;letter-spacing:.5px;text-transform:uppercase;margin:12px 0 6px}
+
+/* ---------- on-screen Spectrum keyboard (classic look, same in every theme) ---------- */
+#osk{position:absolute;left:50%;bottom:44px;transform:translateX(-50%);z-index:55;display:none;width:min(760px,calc(100% - 20px));
+  padding:12px 16px 14px;border-radius:14px;background:linear-gradient(180deg,#2a2a2e,#17171a);color:#fff;overflow:hidden;
+  box-shadow:0 0 0 1px rgba(255,255,255,.14),0 24px 60px rgba(0,0,0,.7)}
+#osk.show{display:block}
+#osk .top{display:flex;align-items:center;margin-bottom:8px;cursor:move}
+#osk .logo{font-weight:700;font-size:13px;letter-spacing:.6px;color:#e8e8ea}
+#osk .logo span{font-weight:400;color:#9a9aa2;margin-left:8px;font-size:11px;letter-spacing:.2px}
+#osk .x{margin-left:auto;width:20px;height:20px;border-radius:6px;color:#bbb;display:inline-flex;align-items:center;justify-content:center;background:rgba(255,255,255,.08)}
+#osk .x:hover{background:#e5484d;color:#fff}#osk .x svg{width:10px;height:10px}
+#osk .rainbow{position:absolute;right:-30px;bottom:0;width:150px;height:46px;transform:skewX(-35deg);pointer-events:none;opacity:.95;
+  background:linear-gradient(90deg,#d8232a 0 25%,#f2c81d 25% 50%,#22a84a 50% 75%,#1fa3d8 75% 100%)}
+#osk .r{display:flex;gap:6px;margin-top:6px;position:relative}
+#osk .r2{padding-left:3.2%}#osk .r3{padding-left:5.4%}
+.zk{flex:1 1 0;min-width:0;height:46px;border-radius:7px;position:relative;color:#f4f4f6;
+  background:linear-gradient(180deg,#8d9097,#666a72);box-shadow:inset 0 1px 0 rgba(255,255,255,.35),inset 0 -3px 0 rgba(0,0,0,.28),0 2px 3px rgba(0,0,0,.5)}
+.zk:hover{filter:brightness(1.12)}
+.zk.dn,.zk.lat{transform:translateY(2px);background:linear-gradient(180deg,#5d8fe6,#2f5fc0);box-shadow:inset 0 2px 4px rgba(0,0,0,.4)}
+.zk b{position:absolute;left:7px;top:4px;font-size:15px;font-weight:700}
+.zk s{position:absolute;right:6px;top:5px;font-size:10px;font-weight:700;color:#ff8a80;text-decoration:none}
+.zk i{position:absolute;left:0;right:0;bottom:4px;text-align:center;font-style:normal;font-size:8.5px;font-weight:600;letter-spacing:.2px;color:#e6e6ea}
+.zk.wide{flex:1.5 1 0}.zk.wide b{font-size:10px;top:8px;left:0;right:0;text-align:center;line-height:1.25}
+.zk.sp{flex:2 1 0}
+
+/* ---------- native frameless window ---------- */
+.grip{position:absolute;z-index:90;display:none}
+.frameless .grip{display:block}
+.grip.e{right:0;top:10px;bottom:10px;width:5px;cursor:ew-resize}
+.grip.w{left:0;top:10px;bottom:10px;width:5px;cursor:ew-resize}
+.grip.s{bottom:0;left:10px;right:10px;height:5px;cursor:ns-resize}
+.grip.n{top:0;left:10px;right:90px;height:3px;cursor:ns-resize}
+.grip.se{right:0;bottom:0;width:14px;height:14px;cursor:nwse-resize}
+.grip.sw{left:0;bottom:0;width:14px;height:14px;cursor:nesw-resize}
+.grip.nw{left:0;top:0;width:10px;height:10px;cursor:nwse-resize}
+#bUnfull{display:none;position:fixed;right:12px;top:12px;z-index:95;width:30px;height:30px;border-radius:9px;align-items:center;justify-content:center;
+  background:rgba(12,20,42,.72);box-shadow:inset 0 0 0 1px rgba(255,255,255,.3);color:#fff;opacity:.45;transition:.15s}
+#bUnfull:hover{opacity:1;background:var(--acc)}
+#bUnfull svg{width:15px;height:15px}
+.fs #bUnfull{display:flex}
+.fs body>#app>header,.fs footer{display:none}.fs main{padding:0}.fs #screenWrap,.fs #screen{border-radius:0;box-shadow:none}
+</style>
+</head>
+<body>
+<div id="app" class="off">
+  <div id="themeBackdrop" aria-hidden="true"></div>
+  <header class="pywebview-drag-region">
+    <button class="mini" id="bCat" title="Каталог игр (Ctrl+L)"><svg viewBox="0 0 24 24"><path d="M4 5h7v6H4zM13 5h7v6h-7zM4 13h7v6H4zM13 13h7v6h-7z"/></svg></button><button class="mini" id="bNet" title="Игра по сети вдвоём (Ctrl+N)"><svg viewBox="0 0 24 24"><path d="M5 12a7 7 0 0114 0M8 12a4 4 0 018 0M12 16v3M7 19h10"/></svg></button><button class="mini plusBtn" id="bPlus" title="Plus — улучшенные версии игр: без тормозов и плавнее"><svg viewBox="0 0 24 24"><path d="M12 3.5l2.3 5.4 5.7.6-4.3 3.9 1.3 5.7L12 16.2 7 19.1l1.3-5.7L4 9.5l5.7-.6z"/><path d="M19 2.5v4M17 4.5h4" stroke-linecap="round"/></svg></button>
+    <div class="title" id="title">Spectra Lumen ZX</div>
+    <div class="hdrTools">
+      <button class="mini" id="bBug" title="Сообщить об ошибке (баг-репорт)"><svg viewBox="0 0 24 24"><path d="M8 7a4 4 0 0 1 8 0v1H8zM7 8h10v6a5 5 0 0 1-10 0zM9 4 7.5 2.5M15 4l1.5-1.5M4 10h3M17 10h3M3.5 14H7M17 14h3.5M5 18l2.5-1.5M19 18l-2.5-1.5M12 8v11"/></svg></button>
+      <button class="mini" id="bWish" title="Отправить пожелание"><svg viewBox="0 0 24 24"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.8 10.6c.7.6 1.1 1.4 1.3 2.4h5c.2-1 .6-1.8 1.3-2.4A6 6 0 0 0 12 3z"/></svg></button>
+    </div>
+    <div class="sp pywebview-drag-region"></div>
+    <div id="bar"></div>
+    <div class="wb">
+      <button id="wMin" title="Свернуть"><svg viewBox="0 0 12 12"><path d="M2 9h8"/></svg></button>
+      <button id="wFull" title="На весь экран и обратно (Alt+Enter, F11)"><svg viewBox="0 0 12 12"><path d="M2 5V2h3M10 5V2H7M2 7v3h3M10 7v3H7"/></svg></button>
+      <button id="wClose" title="Закрыть"><svg viewBox="0 0 12 12"><path d="M2.5 2.5l7 7M9.5 2.5l-7 7"/></svg></button>
+    </div>
+  </header>
+  <main id="main">
+    <div id="screenWrap"><canvas id="screen" width="320" height="240"></canvas><div id="badge"></div></div>
+    <div id="empty">
+      <div id="netMsg" style="display:none"></div>
+      <button class="orb" id="orb" title="Открыть файл"></button>
+      <div class="pills"><button class="pill" id="bOpen2">Открыть игру <kbd>Ctrl+O</kbd></button><button class="pill" id="bCat2">Каталог игр <kbd>Ctrl+L</kbd></button><button class="pill" id="bNet2">Игра по сети <kbd>Ctrl+N</kbd></button></div>
+      <div class="hint">Перетащите файл в окно или откройте меню правой кнопкой мыши.<br>Щёлкните правой кнопкой по верхней панели, чтобы добавить значки.</div>
+      <div id="ctlHint">
+        <div class="ctlKeys" id="ctlPrimary"></div>
+        <div class="ctlNote" id="ctlPresetWarning"></div>
+        <div class="ctlKeys">
+          <div id="ctlPresetToggle"></div>
+          <div class="ctlKeys" id="ctlAlternate"></div>
+        </div>
+      </div>
+      <div class="fmts">TAP · TZX · CSW · Z80 · SNA · SZX · SLT · SP · SCR · ROM · TRD · SCL · FDI · UDI · $B · ZIP</div>
+      <button class="link" id="bBasic" style="margin-top:4px">включить без игры (BASIC)</button>
+      <div id="assoc" style="display:none">
+        <span>Открывать файлы Спектрума двойным щелчком в этой программе?</span>
+        <button class="ib" id="assocYes"><b>Связать</b></button>
+        <button class="link" id="assocNo">не сейчас</button>
+      </div>
+    </div>
+    <div id="drop">Отпустите — игра запустится<small>файл или архив, формат определится сам · с Shift — сменить ленту/диск без сброса</small></div>
+    <div id="toast"></div>
+  </main>
+  <footer>
+    <span class="chip" id="cModel" title="Какое ядро сейчас загружено"><i></i><span>выключен</span></span>
+    <button class="chip" id="cZip" style="display:none" title="Файлы в архиве"><span id="zipTxt"></span> ▾</button>
+    <span id="fname"><span id="brandName">Spectra Lumen ZX</span><button id="bUpdate" class="updBtn" style="display:none" title="Нажмите, чтобы обновить без перезапуска">Update</button><span id="verTxt"> · ver __APP_VER__</span></span>
+    <button class="chip" id="cCpu" title="Частота процессора"><span id="cpuTxt">ЦП</span></button>
+    <button class="chip" id="cFps" title="Смешивание кадров"><span id="fpsTxt">FPS</span></button>
+    <button class="chip" id="cFil" title="Фильтр картинки — щёлкните, чтобы сменить"><span id="filTxt">фильтр</span></button>
+    <button class="chip" id="cPad" title="Тип управления — щёлкните, чтобы сменить"><i></i><span id="padTxt">управление</span></button>
+    <span id="volBox" title="Громкость"><button id="volIcon" title="Выключить / включить звук"><svg viewBox="0 0 24 24"><path d="M4 10v4h4l5 4V6L8 10z"/><path class="wave" d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/><path class="cut" d="M3 3l18 18"/></svg></button><input type="range" id="vol" min="0" max="100" value="70"></span>
+  </footer>
+
+  <div id="osk"></div>
+  <div class="menu" id="mZip"></div>
+  <div class="menu" id="mCtx"></div>
+  <div class="menu" id="mCtl" style="min-width:190px"></div>
+  <div class="menu" id="mFil" style="min-width:300px"></div>
+
+  <div id="sheet"><div class="card">
+    <header><h2 id="sheetTitle">Управление</h2><div class="sp"></div>
+      <div class="seg" id="tabs"></div>
+      <div class="sp"></div><button class="ib" id="bAdv" title="Дополнительные настройки: лента, перемотка, кэш, журнал сбоев">Advanced</button><button class="mini" id="bCtlClose" title="Закрыть"><svg viewBox="0 0 12 12"><path d="M2.5 2.5l7 7M9.5 2.5l-7 7"/></svg></button></header>
+    <div class="body" id="sheetBody"></div>
+    <div class="cardFoot" id="netBack" style="display:none"><button class="netOut"><b>← к сетевой игре</b></button></div>
+  </div></div>
+  <div id="advSheet"><div class="card">
+    <header><h2>Advanced Settings</h2><button class="mini" id="bAdvClose" title="Закрыть (Esc)"><svg viewBox="0 0 12 12"><path d="M2.5 2.5l7 7M9.5 2.5l-7 7"/></svg></button></header>
+    <div class="body" id="advBody"></div>
+  </div></div>
+  <div id="fbSheet"><div class="card">
+    <header><h2 id="fbTitle">Сообщить об ошибке</h2><button class="mini" id="bFbClose" title="Закрыть (Esc)"><svg viewBox="0 0 12 12"><path d="M2.5 2.5l7 7M9.5 2.5l-7 7"/></svg></button></header>
+    <div class="body" id="fbBody">
+      <textarea id="fbText" class="fbArea" rows="5" maxlength="4000" placeholder="Опишите, что произошло..."></textarea>
+      <input id="fbAuthor" class="fbInp" type="text" maxlength="80" placeholder="Имя или ник (необязательно)">
+      <div class="fbMeta" id="fbMeta"></div>
+      <div class="fbFoot">
+        <span class="fbSt" id="fbSt"></span>
+        <button class="ib fbSend" id="bFbSend"><b>Отправить</b></button>
+      </div>
+    </div>
+  </div></div>
+  <div id="picker"><div class="card">
+    <header><h2 id="pickTitle">Назначить</h2><div class="sp"></div><button class="ib" id="bPickNone"><b>Снять назначение</b></button>
+      <button class="mini" id="bPickClose" style="margin-left:8px"><svg viewBox="0 0 12 12"><path d="M2.5 2.5l7 7M9.5 2.5l-7 7"/></svg></button></header>
+    <div class="body" id="pickBody"></div>
+  </div></div>
+
+  <button id="bUnfull" title="Вернуть окно (Alt+Enter, F11)"><svg viewBox="0 0 24 24"><path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/></svg></button>
+  <div class="grip n" data-d="n"></div><div class="grip e" data-d="e"></div><div class="grip w" data-d="w"></div><div class="grip s" data-d="s"></div>
+  <div class="grip se" data-d="se"></div><div class="grip sw" data-d="sw"></div><div class="grip nw" data-d="nw"></div>
+</div>
+<input type="file" id="file" style="display:none">
+<script>
+// Журнал сбоев. В программе (pywebview) строки уходят в run.py — он пишет crash.log рядом с SpectraLumenZX.exe,
+// только если в Advanced Settings стоит галочка; в обычном браузере — в localStorage['zx.crashlog'] (последние 100),
+// тоже только с галочкой. Стоит первым, чтобы ловить ошибки и ядра.
+(function () {
+  "use strict";
+  const queue = [], seen = new Map();
+  let api = null, total = 0;
+  function out(kind, text) {
+    text = String(text == null ? '' : text).slice(0, 6000);
+    const n = (seen.get(text) || 0) + 1; seen.set(text, n);
+    if (n > 3) return;                               // одна и та же ошибка в каждом кадре — не забиваем журнал
+    if (++total > 300) return;
+    const line = kind + ': ' + text + (n === 3 ? '\n  (повторяется — дальше не пишу)' : '');
+    try {                                            // в браузере — только если в Advanced Settings включён журнал сбоев
+      if (api || !(JSON.parse(localStorage.getItem('zx.cfg3') || '{}') || {}).crashLog) throw 0;
+      const a = JSON.parse(localStorage.getItem('zx.crashlog') || '[]');
+      a.push(new Date().toISOString() + ' ' + line); while (a.length > 100) a.shift();
+      localStorage.setItem('zx.crashlog', JSON.stringify(a));
+    } catch (e) { }
+    if (api) { try { api.crash(line); } catch (e) { } } else if (queue.length < 100) queue.push(line);
+  }
+  function hook() {
+    const a = window.pywebview && window.pywebview.api;
+    if (api || !a || typeof a.crash !== 'function') return;
+    api = a; for (const l of queue.splice(0)) { try { api.crash(l); } catch (e) { } }
+  }
+  addEventListener('pywebviewready', hook); hook();
+  addEventListener('error', e => {
+    if (!e.error && !e.message) return;              // ошибки загрузки картинок и т. п.
+    out('Ошибка', (e.error && e.error.stack) || (e.message + ' @ ' + (e.filename || '') + ':' + e.lineno + ':' + e.colno));
+  });
+  addEventListener('unhandledrejection', e => out('Ошибка (promise)', (e.reason && e.reason.stack) || e.reason));
+  window.ZXLog = out;
+})();
+</script>
+<script>
+/*__CORE__*/
+</script>
+<script>
+/*__APP__*/
+/*__CAT__*/
+/*__NET__*/
+</script>
+</body>
+</html>

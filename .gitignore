@@ -1,0 +1,15 @@
+# Собранные тяжёлые бинарники и сгенерированные базы (SpectraLumenZX.exe публикуется в GitHub Releases)
+/ZX.html
+/SpectraLumenZX.exe
+/SpectraLumenZX-*.exe
+/dev/src/netgames.js
+/dev/src/netready.js
+
+# Временные и локальные файлы
+__pycache__/
+*.pyc
+/data/
+/crash.log
+/crash.old.log
+*.tmp
+*.new

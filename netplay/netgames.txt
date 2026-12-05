@@ -1,0 +1,278 @@
+# Каталог игр для сетевого режима ZX (читает NetGames.Parse; проверка: nettest games netgames.txt)
+#
+# [id]                 — латиница, без пробелов
+# title/year/publisher/genre/notes — для лобби
+# model = 48 | 128     — с каким ПЗУ грузить ленту (по умолчанию 128: идут и 48K-игры; снапшоты выбирают сами)
+# p1 / p2 = схема управления игрока: kempston | sinclair1 (клавиши 6-0) | sinclair2 (клавиши 1-5) | cursor (5-8, 0) | qaop | none
+# p2.fire = M          — клавиши Спектрума для кнопки (up down left right fire fire2 fire3 start pause), через запятую
+# rawkeys = both | host | none — кто может нажимать любые клавиши Спектрума (меню, выбор режима)
+# macro = 300:2 330:0  — кадр после загрузки : клавиша (выбрать «2 игрока» и старт без участия людей)
+# file = <sha1>        — известные хорошие файлы (можно несколько строк); пусто — любой файл, лишь бы одинаковый у обоих
+# status = unverified → tested (2 игрока работают в эмуляторе) → netplay (сыграно по сети без рассинхрона)
+#
+# ВСЕ профили ниже — кандидаты: схемы управления по умолчанию (P1 Kempston, P2 Sinclair 2) НЕ сверены с меню игр.
+# Порядок проверки игры — Docs/netplay.md п. 7. Источник списка: pixelatedarcade.com (ZX Spectrum, simultaneous)
+# + известные игры «1 на 1» (помечены notes = не из списка).
+
+# ---------- Один на один (драки, спорт, дуэли) — главный жанр для сети ----------
+
+[exploding-fist]
+title = The Way of the Exploding Fist
+year = 1985
+publisher = Melbourne House
+genre = fighting
+p1 = kempston
+p2 = sinclair2
+notes = не из списка pixelatedarcade — проверить режим 2 игроков и клавиши второго
+
+[international-karate]
+title = International Karate
+year = 1986
+publisher = System 3
+genre = fighting
+p1 = kempston
+p2 = sinclair2
+notes = не из списка — проверить
+
+[barbarian]
+title = Barbarian: The Ultimate Warrior (Death Sword)
+year = 1987
+publisher = Palace Software
+genre = fighting
+p1 = sinclair1
+p2 = sinclair2
+macro = готовый снимок (tools_netready.js): 2 → 1 (Sinclair1+2) → 0, арена
+
+
+[yie-ar-kung-fu-2]
+title = Yie Ar Kung-Fu II
+year = 1986
+publisher = Imagine / Konami
+genre = fighting
+p1 = kempston
+p2 = sinclair2
+
+[bruce-lee]
+title = Bruce Lee
+year = 1985
+publisher = US Gold / Datasoft
+genre = action
+p1 = kempston
+p2 = sinclair2
+notes = второй игрок — Ямо
+
+[ballblazer]
+title = Ballblazer
+year = 1986
+publisher = Activision / Lucasfilm
+genre = sport, split-screen
+p1 = kempston
+p2 = sinclair2
+
+[top-gun]
+title = Top Gun
+year = 1987
+publisher = Ocean
+genre = dogfight, split-screen
+p1 = kempston
+p2 = sinclair2
+
+[spy-vs-spy]
+title = Spy vs Spy
+year = 1985
+publisher = Beyond
+genre = action, split-screen
+p1 = kempston
+p2 = sinclair2
+notes = в списке pixelatedarcade — Spy vs Spy III: Arctic Antics (1988); первая часть — проверить
+
+[spy-vs-spy-3]
+title = Spy vs Spy III: Arctic Antics
+year = 1988
+publisher = Databyte
+genre = action, split-screen
+p1 = kempston
+p2 = sinclair2
+
+[konami-ping-pong]
+title = Konami's Ping Pong
+year = 1986
+publisher = Imagine / Konami
+genre = sport
+p1 = kempston
+p2 = sinclair2
+
+[tournament-tennis]
+title = Tournament Tennis
+year = 1984
+publisher = Imagic
+genre = sport
+p1 = kempston
+p2 = sinclair2
+
+[match-day-2]
+title = Match Day II
+year = 1987
+publisher = Ocean
+genre = sport
+p1 = kempston
+p2 = sinclair2
+notes = не из списка — проверить
+
+[xeno]
+title = Xeno
+year = 1986
+publisher = A&F Software
+genre = sport
+p1 = kempston
+p2 = sinclair2
+
+# ---------- Вдвоём против игры (кооператив) ----------
+
+[bubble-bobble]
+title = Bubble Bobble
+year = 1987
+publisher = Firebird / Taito
+genre = platform, co-op
+p1 = kempston
+p2 = sinclair2
+
+[mario-bros]
+title = Mario Bros.
+year = 1987
+publisher = Ocean / Nintendo
+genre = platform, co-op
+p1 = kempston
+p2 = sinclair2
+
+[double-dragon]
+title = Double Dragon
+year = 1989
+publisher = Melbourne House / Technos
+genre = beat'em up, co-op
+p1 = kempston
+p2 = sinclair2
+
+[double-dragon-2]
+title = Double Dragon II: The Revenge
+year = 1989
+publisher = Virgin / Technos
+genre = beat'em up, co-op
+p1 = kempston
+p2 = sinclair2
+
+[golden-axe]
+title = Golden Axe
+year = 1990
+publisher = Virgin / Sega
+genre = beat'em up, co-op
+p1 = kempston
+p2 = sinclair2
+
+[altered-beast]
+title = Altered Beast
+year = 1989
+publisher = Activision / Sega
+genre = beat'em up, co-op
+p1 = kempston
+p2 = sinclair2
+
+[gauntlet]
+title = Gauntlet
+year = 1986
+publisher = US Gold / Atari
+genre = dungeon, co-op
+p1 = kempston
+p2 = sinclair2
+
+[ikari-warriors]
+title = Ikari Warriors
+year = 1988
+publisher = Elite / SNK
+genre = shooter, co-op
+p1 = kempston
+p2 = sinclair1
+macro = готовый снимок: игрок 1 — 4 (Kempston), переключение Z; игрок 2 — 2 (IF2 порт 1), переключение M; 2 — игра вдвоём
+
+
+[guerrilla-war]
+title = Guerrilla War
+year = 1988
+publisher = Imagine / SNK
+genre = shooter, co-op
+p1 = kempston
+p2 = sinclair2
+
+[alien-syndrome]
+title = Alien Syndrome
+year = 1988
+publisher = ACE / Sega
+genre = shooter, co-op
+p1 = kempston
+p2 = sinclair2
+
+[rampage]
+title = Rampage
+year = 1987
+publisher = Activision / Bally Midway
+genre = action, co-op
+p1 = kempston
+p2 = sinclair2
+
+[super-sprint]
+title = Super Sprint
+year = 1987
+publisher = Electric Dreams / Atari
+genre = racing
+p1 = kempston
+p2 = sinclair2
+
+[crack-down]
+title = Crack Down
+year = 1990
+publisher = US Gold / Sega
+genre = shooter, co-op, split-screen
+p1 = kempston
+p2 = sinclair2
+
+[xybots]
+title = Xybots
+year = 1989
+publisher = Domark / Atari
+genre = shooter, co-op, split-screen
+p1 = kempston
+p2 = sinclair2
+
+[vindicators]
+title = Vindicators
+year = 1989
+publisher = Domark / Atari
+genre = tanks, co-op
+p1 = kempston
+p2 = sinclair2
+
+[toobin]
+title = Toobin'
+year = 1989
+publisher = Domark / Atari
+genre = action
+p1 = kempston
+p2 = sinclair2
+
+[blasteroids]
+title = Blasteroids
+year = 1989
+publisher = Image Works / Atari
+genre = shooter, co-op
+p1 = kempston
+p2 = sinclair2
+
+[narc]
+title = NARC
+year = 1990
+publisher = Ocean / Williams
+genre = shooter, co-op
+model = 128
+p1 = kempston
+p2 = sinclair2
+notes = вероятно только 128K — проверить
