@@ -314,9 +314,10 @@
       return;
     }
     hideMenus();
-    if (netLock() && e.ctrlKey && (e.code === 'KeyO' || e.code === 'KeyL' || e.code === 'KeyN')) { e.preventDefault(); if (!e.repeat) toast('В сетевой игре это выключено'); return; }
+    if (netLock() && e.ctrlKey && (e.code === 'KeyO' || e.code === 'KeyL' || e.code === 'KeyN' || e.code === 'KeyA')) { e.preventDefault(); if (!e.repeat) toast('В сетевой игре это выключено'); return; }
     if (e.ctrlKey && e.code === 'KeyO') { e.preventDefault(); pickFile(false); return; }
     if (e.ctrlKey && e.code === 'KeyL') { e.preventDefault(); if (window.ZXCat) ZXCat.open(); return; }
+    if (e.ctrlKey && e.code === 'KeyA' && e.target.tagName !== 'INPUT' && e.target.tagName !== 'TEXTAREA') { e.preventDefault(); plusWin(true); return; }
     if (e.ctrlKey && e.code === 'KeyN') { e.preventDefault(); if (window.ZXNet) ZXNet.open(); return; }
     if (e.altKey && (e.code === 'Enter' || e.code === 'NumpadEnter')) { e.preventDefault(); if (!e.repeat) fullscreen(); return; }
     if (pickerOpen()) { if (e.code === 'Escape') closePicker(); e.preventDefault(); return; }
@@ -1101,7 +1102,7 @@
     it('M4 5h6v6H4zM14 5h6v6h-6zM4 13h6v6H4zM14 13h6v6h-6z', 'Каталог игр', 'Ctrl+L', () => { if (window.ZXCat) ZXCat.open(); });
     const inNet = !!(window.ZXNet && ZXNet.inRoom()), net = !!(window.ZXNet && ZXNet.active());
     it('M5 12a7 7 0 0114 0M8 12a4 4 0 018 0M12 16v3M7 19h10', 'Игра по сети', 'Ctrl+N', () => { if (window.ZXNet) ZXNet.open(); });
-    it('M12 3.5l2.3 5.4 5.7.6-4.3 3.9 1.3 5.7L12 16.2 7 19.1l1.3-5.7L4 9.5l5.7-.6z', 'Улучшенные версии', 'Plus', () => plusWin(true));
+    it('M12 3.5l2.3 5.4 5.7.6-4.3 3.9 1.3 5.7L12 16.2 7 19.1l1.3-5.7L4 9.5l5.7-.6z', 'Улучшенные версии', 'Ctrl+A', () => plusWin(true));
     if (inNet) it('M14 4h5v16h-5M10 8l-4 4 4 4M6 12h10', 'Прервать сетевую игру', '', () => ZXNet.askStop(), true);
     hr();
     it(paused ? IC.play : IC.pause, paused ? 'Продолжить' : 'Пауза', hkName('pause'), togglePause, paused, !powered || net);
