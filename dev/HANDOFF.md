@@ -1,3 +1,4 @@
+# >>> GIT, РЕЛИЗЫ, АВТООБНОВЛЕНИЕ И ОБРАТНАЯ СВЯЗЬ: см. dev/HANDOFF_RELEASE.md! (Репо: lkghost7/SpectraLumenZX, публикация в 1 команду: publish.cmd <ver> "<notes>") <<<
 # >>> СЕТЕВЫЕ ТРАНСПОРТЫ: WebRTC и «По IP» сделаны (Правка 31, в конце файла). Дальше — Steam (AppID 480), Epic. <<<
 Концепция — dev/NET_TRANSPORTS.md. Ниже — вся история проекта; сеть: Правки 27–31.
 

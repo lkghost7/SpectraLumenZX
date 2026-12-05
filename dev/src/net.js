@@ -1484,18 +1484,22 @@
     if (alpha) alpha.classList.toggle('searching', !!catalogQuery.trim() && catalogLetter !== 'Plus');
   }
 
-  // Управление: у обоих Kempston. Показываем клавиши, которые у игрока на Kempston стоят прямо сейчас.
+  // Управление: у обоих Kempston. Клавиши можно переназначить прямо здесь, как на стартовом экране.
   function ctlNote(body) {
     body.appendChild(el('div', 'sec', P3() ? 'Управление · у всех Kempston' : 'Управление · у обоих Kempston'));
-    const k = api().kempKeys(), K = k.keys, line = el('div', 'netKeysLine');
-    const chip = t => el('span', 'kbd', t), lab = t => el('b', 'rl', t);
-    let blocks = 0; for (const a of ['up', 'left', 'down', 'right']) blocks = Math.max(blocks, K[a].length);
-    const n = Math.max(blocks, K.fire.length, K.turbo.length);
-    for (let i = 0; i < n; i++) {
-      if (i) line.appendChild(document.createTextNode(' или '));
-      for (const a of ['up', 'left', 'down', 'right']) if (K[a][i]) line.appendChild(chip(K[a][i]));
-      if (K.fire[i]) { line.appendChild(lab('огонь')); line.appendChild(chip(K.fire[i])); }
-      if (K.turbo[i]) { line.appendChild(lab('турбо')); line.appendChild(chip(K.turbo[i])); }
+    const k = api().kempKeys(), line = el('div', 'netKeysLine');
+    if (api().renderNetKeys) {
+      api().renderNetKeys(line);
+    } else {
+      const K = k.keys, chip = t => el('span', 'kbd', t), lab = t => el('b', 'rl', t);
+      let blocks = 0; for (const a of ['up', 'left', 'down', 'right']) blocks = Math.max(blocks, K[a].length);
+      const n = Math.max(blocks, K.fire.length, K.turbo.length);
+      for (let i = 0; i < n; i++) {
+        if (i) line.appendChild(document.createTextNode(' или '));
+        for (const a of ['up', 'left', 'down', 'right']) if (K[a][i]) line.appendChild(chip(K[a][i]));
+        if (K.fire[i]) { line.appendChild(lab('огонь')); line.appendChild(chip(K.fire[i])); }
+        if (K.turbo[i]) { line.appendChild(lab('турбо')); line.appendChild(chip(K.turbo[i])); }
+      }
     }
     body.appendChild(line);
     const P = pick && devsOf(pick.id);

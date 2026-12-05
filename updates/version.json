@@ -1,11 +1,11 @@
 {
-  "version": "0.63",
+  "version": "0.64",
   "min_exe": "0.63",
   "bundle_url": "https://raw.githubusercontent.com/lkghost7/SpectraLumenZX/main/updates/bundle.json.gz",
-  "sha256": "f2e529aac1a16411e044362b5ee7fd796db0ee8eb15ac919e2cb53e12f3d1618",
-  "size": 196756,
-  "notes": "Автообновление без перезапуска, баг-репорты и пожелания",
+  "sha256": "f07bbd961f40ba81de7fa075b3bf3d4aa86094aabe458cacf4f59e44b44bbd46",
+  "size": 197180,
+  "notes": "Панель по умолчанию, Frame Mesh (FM), компактный Plus, переназначение клавиш в сетевой комнате, пункт в меню и HANDOFF_RELEASE.md",
   "feedback_url": "https://slzx-feedback.lkghost7.workers.dev",
   "exe_url": "https://github.com/lkghost7/SpectraLumenZX/releases/latest/download/SpectraLumenZX.exe",
-  "updated_at": "2026-12-05T17:44:05Z"
+  "updated_at": "2026-12-05T18:21:11Z"
 }

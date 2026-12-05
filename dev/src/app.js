@@ -81,8 +81,9 @@
     { code: alternate, role, t: SCHEMES.kempston[role], alternate: true }
   ]);
   const defaults = () => ({
-    model: 'auto', vol: 70, volPrev: 70, theme: '4', ctl: 'classic', kbAlternate: false, hk: {}, tapeShow: false, tapeSpeed: 0, ff: 4, rew: 4, fpsOn: false, filter: 'none', bil: 50, lv: 50, lvRev: 2, sc: 2, xb: 2, lc: 40, lx: 50, cpu: 1, fps: 0, assocAsked: false, barOrder: null, cacheData: false, crashLog: false,
-    bar: { open: false, save: false, load: false, rew: false, ff: false, pause: false, power: false, reset: true, kbd: true, pad: true },
+    model: 'auto', vol: 70, volPrev: 70, theme: '4', ctl: 'classic', kbAlternate: false, hk: {}, tapeShow: false, tapeSpeed: 0, ff: 4, rew: 4, filter: 'none', bil: 50, lv: 50, lvRev: 2, sc: 2, xb: 2, lc: 40, lx: 50, cpu: 1, fps: 0, assocAsked: false, barOrder: null, barLock: true, cacheData: false, crashLog: false,
+    barItems: ['save', 'load', 'sep', 'rew', 'ff', 'sep', 'power', 'reset', 'sep', 'kbd', 'pad', 'open', 'pause'],
+    bar: { open: false, save: true, load: true, rew: true, ff: true, pause: false, power: true, reset: true, kbd: true, pad: true },
     nk: { up: ['KeyW', 'ArrowUp', 'Numpad8'], down: ['KeyS', 'ArrowDown', 'Numpad2', 'Numpad5'], left: ['KeyA', 'ArrowLeft', 'Numpad4'], right: ['KeyD', 'ArrowRight', 'Numpad6'], fire: ['KeyO', 'ControlRight', 'Numpad0'] },
     pad: { scheme: 'kempston', map: { up: 103, down: 102, left: 101, right: 100, b0: 104, b1: K('SPACE'), b2: -1, b3: -1, b4: -1, b5: -1, b6: -1, b7: -1, b8: -1, b9: K('ENTER'), b10: -1, b11: -1 } },
     kb: { scheme: 'kempston', rows: KB_DEF() }
@@ -104,7 +105,7 @@
     cfg.ctl = 'classic'; if (!cfg.hk) cfg.hk = {};
     delete cfg.themeMotion;                          // анимации фона больше нет — старая настройка не нужна
     if (cfg.lvRev !== 2) { cfg.lv = 50; cfg.lvRev = 2; }   // у Lumen Vision ползунок теперь — гамма ±40% от 50; старое значение значило другое
-    if (cfg.kb.sets && cfg.kb.sets[cfg.kb.scheme]) cfg.kb.rows = cfg.kb.sets[cfg.kb.scheme]; if (!(cfg.cpu >= 1) || cfg.cpu > 2) cfg.cpu = 1; cfg.cpu = Math.round(cfg.cpu * 20) / 20; cfg.fps = cfg.fps >= 0 && cfg.fps <= 100 ? Math.round(cfg.fps) : 0; cfg.fpsOn = !!cfg.fpsOn;
+    if (cfg.kb.sets && cfg.kb.sets[cfg.kb.scheme]) cfg.kb.rows = cfg.kb.sets[cfg.kb.scheme]; if (!(cfg.cpu >= 1) || cfg.cpu > 2) cfg.cpu = 1; cfg.cpu = Math.round(cfg.cpu * 20) / 20; cfg.fps = cfg.fps >= 0 && cfg.fps <= 100 ? Math.round(cfg.fps) : 0; if (s && s.fpsOn === false) cfg.fps = 0; delete cfg.fpsOn;
     zx.wantCpu = cfg.cpu; zx.setCpu(cfg.cpu);
     if (!THEMES.some(t => t[0] === cfg.theme)) cfg.theme = '4'; cfg.model = 'auto'; const OLDF = { scale2x: ['scale', 2], scale3x: ['scale', 3], scale4x: ['scale', 4], xbr2x: ['xbr', 2], lumen1: ['lumenclear', 40], lumen2: ['lumenmix', 40], lumen3: ['lumenmix', 70] };
     if (OLDF[cfg.filter]) { const o = OLDF[cfg.filter]; cfg.filter = o[0]; cfg[FILTERS[o[0]].par] = o[1]; }
@@ -267,7 +268,7 @@
     }
     if (capHint) {
       e.preventDefault();
-      if (e.code === 'Escape') { capHint = null; pendKey = null; hideMenus(); ctlHint(); }
+      if (e.code === 'Escape') { capHint = null; pendKey = null; hideMenus(); refreshHints(); }
       else { pendKey = e.code; capHint.el.textContent = codeName(e.code); capHint.el.classList.remove('cap'); applyMenu(); }
       return;
     }
@@ -459,18 +460,58 @@
       });
     }
   }
+  let activeNetKeysEl = null;
+  function refreshHints() {
+    ctlHint();
+    if (activeNetKeysEl && activeNetKeysEl.isConnected) renderNetKeys(activeNetKeysEl);
+  }
+  function renderNetKeys(line) {
+    activeNetKeysEl = line;
+    line.replaceChildren();
+    const rows = kempRows();
+    const byRole = {};
+    for (const role of ['up', 'left', 'down', 'right', 'fire', 'turbo']) {
+      byRole[role] = rows.filter(r => r.role === role);
+    }
+    const chip = (role, idx, row) => {
+      const on = capHint && capHint.role === role && capHint.idx === idx && capHint.scheme === 'kempston';
+      const b = el('button', 'kbd' + (on ? ' cap' : ''), on ? 'нажмите клавишу…' : codeName(row.code));
+      if (on) capHint.el = b;
+      b.title = 'Щёлкните и нажмите новую клавишу (правая кнопка — сбросить)';
+      b.onclick = e => { e.stopPropagation(); hideMenus(); capHint = { role, idx, alternate: !!row.alternate, scheme: 'kempston' }; pendKey = null; refreshHints(); };
+      b.oncontextmenu = e => { e.preventDefault(); e.stopPropagation(); hideMenus(); capHint = { role, idx, alternate: !!row.alternate, scheme: 'kempston', el: b }; pendKey = null; applyMenu(); };
+      return b;
+    };
+    const lab = t => el('b', 'rl', t);
+    const maxIdx = Math.max(...Object.values(byRole).map(a => a.length));
+    let shown = 0;
+    for (let i = 0; i < maxIdx; i++) {
+      const active = ['up', 'left', 'down', 'right', 'fire', 'turbo'].some(role => byRole[role][i] && byRole[role][i].code && kbRowOn(byRole[role][i]));
+      if (!active) continue;
+      if (shown++) line.appendChild(document.createTextNode(' или '));
+      for (const a of ['up', 'left', 'down', 'right']) {
+        const r = byRole[a][i];
+        if (r && r.code && kbRowOn(r)) line.appendChild(chip(a, i, r));
+      }
+      const rf = byRole.fire[i];
+      if (rf && rf.code && kbRowOn(rf)) { line.appendChild(lab('огонь')); line.appendChild(chip('fire', i, rf)); }
+      const rt = byRole.turbo[i];
+      if (rt && rt.code && kbRowOn(rt)) { line.appendChild(lab('турбо')); line.appendChild(chip('turbo', i, rt)); }
+    }
+  }
   function applyMenu() {
+    const sc = (capHint && capHint.scheme) || cfg.kb.scheme;
     const m = $('#mFil'); m.innerHTML = '';
     m.appendChild(el('div', 'cap', pendKey ? 'Новая клавиша: ' + codeName(pendKey) + ' — применить' : ROLE_N[capHint.role] + ' — вернуть клавишу по умолчанию'));
     const mk = (t, fn) => { const b = el('button', 'it', t); b.onclick = () => { hideMenus(); fn(); }; m.appendChild(b); };
     if (pendKey) {
-      mk('Только для «' + schemeName(cfg.kb.scheme) + '»', () => hintApply(false));
+      mk('Только для «' + schemeName(sc) + '»', () => hintApply(false));
       mk('Для всех видов управления', () => hintApply(true));
       m.appendChild(el('hr'));
     }
-    mk('Сбросить · только «' + schemeName(cfg.kb.scheme) + '»', () => hintReset(false));
+    mk('Сбросить · только «' + schemeName(sc) + '»', () => hintReset(false));
     mk('Сбросить · все виды управления', () => hintReset(true));
-    mk('Отмена', () => { capHint = null; pendKey = null; ctlHint(); });
+    mk('Отмена', () => { capHint = null; pendKey = null; refreshHints(); });
     const r = (capHint && capHint.el ? capHint.el : $('#ctlHint')).getBoundingClientRect();
     placeMenu(m, Math.max(6, r.left - 40), r.bottom + 8);
   }
@@ -485,12 +526,13 @@
   }
   function hintApply(all) {
     if (!capHint || !pendKey) return;
+    const sc0 = capHint.scheme || cfg.kb.scheme;
     const role = capHint.role, idx = capHint.idx, code = pendKey, sets = kbSets();
-    const names = all ? Object.keys(sets) : [cfg.kb.scheme];
+    const names = all ? Object.keys(sets) : [sc0];
     const busy = keyBusy(sets, names, role, idx, code);
     if (busy) {
       toast(codeName(code) + ' уже занята: ' + rowName(busy.clash) + (all ? ' в «' + schemeName(busy.sc) + '»' : '') + '. Выберите другую клавишу.', true);
-      capHint = null; pendKey = null; ctlHint(); return;
+      capHint = null; pendKey = null; refreshHints(); return;
     }
     for (const sc of names) {
       const rows = sets[sc], mine = rows.filter(r => r.role === role)[idx];
@@ -498,13 +540,14 @@
       else rows.push({ code, role, t: (SCHEMES[sc] || SCHEMES.kempston)[role], alternate: capHint.alternate });
     }
     cfg.kb.rows = sets[cfg.kb.scheme];
-    capHint = null; pendKey = null; save(); ctlHint(); updatePadChip(); if (sheetOpen()) renderSheet();
-    toast(all ? 'Клавиша изменена для всех видов управления' : 'Клавиша изменена для «' + schemeName(cfg.kb.scheme) + '»');
+    capHint = null; pendKey = null; save(); refreshHints(); updatePadChip(); if (sheetOpen()) renderSheet();
+    toast(all ? 'Клавиша изменена для всех видов управления' : 'Клавиша изменена для «' + schemeName(sc0) + '»');
   }
   function hintReset(all) {
     if (!capHint) return;
+    const sc0 = capHint.scheme || cfg.kb.scheme;
     const role = capHint.role, idx = capHint.idx, def = KB_DEF().filter(r => r.role === role)[idx], sets = kbSets();
-    for (const sc of (all ? Object.keys(sets) : [cfg.kb.scheme])) {
+    for (const sc of (all ? Object.keys(sets) : [sc0])) {
       const rows = sets[sc], mine = rows.filter(r => r.role === role)[idx];
       if (!mine) continue;
       if (def) { for (const r of rows) if (r.code === def.code && r !== mine) r.code = ''; mine.code = def.code; }
@@ -512,8 +555,8 @@
       for (let i = rows.length - 1; i >= 0; i--) if (!rows[i].role && !rows[i].code) rows.splice(i, 1);
     }
     cfg.kb.rows = sets[cfg.kb.scheme];
-    capHint = null; pendKey = null; save(); ctlHint(); updatePadChip(); if (sheetOpen()) renderSheet();
-    toast(all ? 'Клавиша возвращена по умолчанию везде' : 'Клавиша возвращена по умолчанию для «' + schemeName(cfg.kb.scheme) + '»');
+    capHint = null; pendKey = null; save(); refreshHints(); updatePadChip(); if (sheetOpen()) renderSheet();
+    toast(all ? 'Клавиша возвращена по умолчанию везде' : 'Клавиша возвращена по умолчанию для «' + schemeName(sc0) + '»');
   }
 
   // ---------- picture ----------
@@ -598,7 +641,7 @@
   // ---------- main loop ----------
   let smoother = null, frameWall = 0;
   function smoothOn() {
-    if (!cfg.fpsOn || !cfg.fps || !powered || paused || ffHeld || rewHeld || hideLoad()) return null;
+    if (!cfg.fps || !powered || paused || ffHeld || rewHeld || hideLoad()) return null;
     if (filPlan().hv) return null;
     if (plus && plus.active) return null;          // в Plus плавность своя, по объектам
     if (!smoother) smoother = Smoother(320, 240);
@@ -802,7 +845,7 @@
     if (on && !plusBox) {
       plusBox = el('div', 'cat plusWin');
       const top = el('div', 'catTop'), head = el('div', 'catHead');
-      const h = el('h2', '', 'Spectra Lumen Plus'), sub = el('div', 'plusSub', 'улучшенные версии: без тормозов и плавнее, выглядят как оригинал');
+      const h = el('h2', '', 'Spectra Lumen Plus'), sub = el('div', 'plusSub', 'Улучшенные версии');
       const x = el('button', 'mini'); x.title = 'Закрыть (Esc)';
       x.innerHTML = '<svg viewBox="0 0 12 12"><path d="M2.5 2.5l7 7M9.5 2.5l-7 7"/></svg>'; x.onclick = () => plusWin(false);
       head.append(h, sub, el('div', 'sp'), x); top.append(head);
@@ -811,19 +854,13 @@
         const c = el('div', 'plusCard');
         const pic = el('div', 'plusPic'); if (PLUS_DATA[p.id + '_pic']) { const im = new Image(); im.src = 'data:image/png;base64,' + PLUS_DATA[p.id + '_pic']; pic.append(im); }
         const tag = el('span', 'plusTag', 'PLUS'); pic.append(tag);
-        const name = el('h3', '', p.title), yr = el('div', 'plusYr', p.year), note = el('p', '', p.note);
+        const name = el('h3', '', p.title + ' Plus');
         const btns = el('div', 'plusBtns');
         const go = el('button', 'pill plusGo', 'Играть Plus'), orig = el('button', 'pill', 'Оригинал');
-        if (p.coop) {
-          const two = el('button', 'pill', 'Вдвоём');
-          two.title = 'Два героя на одном компьютере: первый — как обычно (стрелки, Ctrl), второй — клавиши 6 7 8 9 0 (Sinclair). По сети — «Игра по сети», вкладка Plus.';
-          two.onclick = () => { plusWin(false); try { startPlus(p, 'two'); } catch (e) { toast('Не запустилось: ' + e.message, true); console.error(e); } };
-          btns.append(two);
-        }
         go.onclick = () => { plusWin(false); try { startPlus(p, 'plus'); } catch (e) { toast('Не запустилось: ' + e.message, true); console.error(e); } };
         orig.onclick = () => { plusWin(false); try { startPlus(p, 'orig'); } catch (e) { toast('Не запустилось: ' + e.message, true); console.error(e); } };
         orig.title = 'Та же игра без улучшений — для сравнения';
-        btns.prepend(go, orig);
+        btns.append(go, orig);
         const tempo = el('div', 'plusTempo'), tl = el('span', 'plusTl', 'Темп'), tv = el('b', 'plusTv', tempoTxt(plusVal(p.id)));
         const rg = el('input'); rg.type = 'range'; rg.min = -30; rg.max = 30; rg.step = 1; rg.value = plusVal(p.id);
         rg.title = 'Темп игры: от −30% (×0.70) до +30% (×1.30). Двойной щелчок — 0%. Меняется прямо во время игры.';
@@ -832,7 +869,7 @@
         rg.onkeydown = e => e.stopPropagation();
         plusTempoSync[p.id] = v => { rg.value = v; tv.textContent = tempoTxt(v); };
         tempo.append(tl, rg, tv);
-        c.append(pic, name, yr, note, tempo, btns); list.append(c);
+        c.append(pic, name, tempo, btns); list.append(c);
       }
       const info = el('div', 'catInfo', 'Игра остаётся оригинальной программой: Plus выравнивает темп и дорисовывает движение между кадрами игры.');
       plusBox.append(top, list, info);
@@ -931,6 +968,7 @@
   $('#file').onchange = e => { takeFile(e.target.files[0], insertNext); e.target.value = ''; };
   $('#bOpen2').onclick = $('#orb').onclick = () => pickFile(false);
   $('#bCat2').onclick = () => { if (window.ZXCat) ZXCat.open(); };
+  if ($('#bPlus2')) $('#bPlus2').onclick = () => plusWin(true);
   let dragN = 0;
   addEventListener('dragenter', e => { e.preventDefault(); dragN++; app.classList.add('dragging'); });
   addEventListener('dragover', e => { e.preventDefault(); if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy'; });
@@ -1063,6 +1101,7 @@
     it('M4 5h6v6H4zM14 5h6v6h-6zM4 13h6v6H4zM14 13h6v6h-6z', 'Каталог игр', 'Ctrl+L', () => { if (window.ZXCat) ZXCat.open(); });
     const inNet = !!(window.ZXNet && ZXNet.inRoom()), net = !!(window.ZXNet && ZXNet.active());
     it('M5 12a7 7 0 0114 0M8 12a4 4 0 018 0M12 16v3M7 19h10', 'Игра по сети', 'Ctrl+N', () => { if (window.ZXNet) ZXNet.open(); });
+    it('M12 3.5l2.3 5.4 5.7.6-4.3 3.9 1.3 5.7L12 16.2 7 19.1l1.3-5.7L4 9.5l5.7-.6z', 'Улучшенные версии', 'Plus', () => plusWin(true));
     if (inNet) it('M14 4h5v16h-5M10 8l-4 4 4 4M6 12h10', 'Прервать сетевую игру', '', () => ZXNet.askStop(), true);
     hr();
     it(paused ? IC.play : IC.pause, paused ? 'Продолжить' : 'Пауза', hkName('pause'), togglePause, paused, !powered || net);
@@ -1135,21 +1174,13 @@
     const r = (anchor || $('#cCpu')).getBoundingClientRect(); placeMenu(m, r.left, r.top - 6, true);
   }
   function fpsMenu(anchor) {
-    const m = $('#mFil'); m.innerHTML = ''; m.appendChild(el('div', 'cap', 'Смешивание кадров'));
-    const ch = el('button', 'chk' + (cfg.fpsOn ? ' on' : ''), 'Включено');
-    ch.style.margin = '4px 8px 2px';
-    ch.onclick = () => { cfg.fpsOn = !cfg.fpsOn; if (cfg.fpsOn) cfg.fps = 0; setFps(cfg.fps); fpsMenu(anchor); };
-    m.appendChild(ch);
-    if (cfg.fpsOn) {
-      const r3 = el('div', 'frow plain'); r3.appendChild(el('span', 'fname', 'Сила'));
-      const sl = el('input'); sl.type = 'range'; sl.min = 0; sl.max = 100; sl.step = 5; sl.value = cfg.fps;
-      const vv = el('b', '', cfg.fps + '%');
-      sl.oninput = () => { setFps(+sl.value); vv.textContent = cfg.fps + '%'; };
-      r3.appendChild(sl); r3.appendChild(vv); m.appendChild(r3);
-    }
-    m.appendChild(el('div', 'cap', 'Кадры Спектрума смешиваются между собой: движение идёт плавнее, за объектами остаётся шлейф. '
-      + 'Чем больше процент, тем длиннее шлейф и мягче движение. Заметно на мониторе быстрее 50 Гц.'
-      + (filPlan().hv ? ' Сейчас не работает: выбран тяжёлый фильтр.' : '')));
+    const m = $('#mFil'); m.innerHTML = ''; m.appendChild(el('div', 'cap', 'Frame Mesh'));
+    const r3 = el('div', 'frow plain'); r3.appendChild(el('span', 'fname', 'Сила'));
+    const sl = el('input'); sl.type = 'range'; sl.min = 0; sl.max = 100; sl.step = 5; sl.value = cfg.fps;
+    const vv = el('b', '', cfg.fps > 0 ? cfg.fps + '%' : 'выкл');
+    sl.oninput = () => { setFps(+sl.value); vv.textContent = cfg.fps > 0 ? cfg.fps + '%' : 'выкл'; };
+    r3.appendChild(sl); r3.appendChild(vv); m.appendChild(r3);
+    m.appendChild(el('div', 'cap', 'Кадры Спектрума смешиваются между собой: движение идёт плавнее.'));
     const r = (anchor || $('#cFps')).getBoundingClientRect(); placeMenu(m, r.left, r.top - 6, true);
   }
   function setFps(v) { cfg.fps = v; if (smoother) smoother.reset(); save(); setSrc(zx.fb); dirty = true; if (powered) draw(); perfChips(); }
@@ -1165,7 +1196,10 @@
       plusCpu = 'Plus · ' + (v ? tempoPct(v) : '0%');
     }
     $('#cpuTxt').textContent = 'ЦП: ' + (plusCpu || (netCpuK ? cpuTxtK(netCpuK) + ' · хост' : cpuTxt()));
-    $('#fpsTxt').textContent = 'FPS: ' + (plus && plus.on ? 'Plus' : cfg.fpsOn ? cfg.fps + ' %' : 'выкл');
+    const isPlus = !!(plus && plus.on), fmOff = !isPlus && cfg.fps <= 0;
+    $('#cFps').classList.toggle('zero', fmOff);
+    $('#cFps').title = isPlus ? 'Frame Mesh: режим Plus' : fmOff ? 'Frame Mesh — выкл (щёлкните, чтобы включить)' : 'Frame Mesh: ' + cfg.fps + '%';
+    $('#fpsTxt').textContent = isPlus ? 'FM: Plus' : fmOff ? 'FM' : 'FM: ' + cfg.fps + '%';
   }
   const popClick = (chip, fn) => { const h = e => { e.stopPropagation(); const was = $('#mFil').classList.contains('show'); hideMenus(); if (!was) fn(); }; chip.onclick = h; chip.oncontextmenu = e => { e.preventDefault(); h(e); }; };
   popClick($('#cCpu'), () => { if (netLock()) { toast(plus && plus.on ? 'В сетевой игре темп меняется только в комнате до старта' : 'В сетевой игре частота процессора не меняется'); return; } cpuMenu(); }); popClick($('#cFps'), () => fpsMenu());
@@ -1805,6 +1839,7 @@
       for (const x of kempRows()) if (kbRowOn(x) && x.role && x.code && r[x.role]) r[x.role].push(codeName(x.code));
       return { keys: r, pad: !!padName };
     },
+    renderNetKeys: line => renderNetKeys(line),
     hold: on => { const w = $('#screenWrap'); if (w) w.classList.toggle('netHold', !!on); },   // первый кадр на паузе, затемнён
     ctlRefresh: () => { updatePadChip(); if ($('#mCtl').classList.contains('show')) hideMenus(); },
     release: () => { held.clear(); heldA.clear(); zx.keys.fill(0); zx.kempston = 0; },

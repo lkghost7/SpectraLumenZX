@@ -180,6 +180,10 @@ footer{height:40px}.menu button.it{font-weight:600}
 input[type=range]{-webkit-appearance:none;appearance:none;width:160px;height:4px;border-radius:2px;background:var(--line2);outline:none}
 input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:14px;height:14px;border-radius:50%;background:var(--acc);box-shadow:0 0 8px var(--accG)}
 input[type=range]::-moz-range-thumb{width:14px;height:14px;border:0;border-radius:50%;background:var(--acc)}
+#cFps{gap:5px}
+#cFps .fmOff{display:none;width:14px;height:14px;stroke:#ff6b6b;stroke-width:2.2;flex:none}
+#cFps.zero .fmOff{display:inline-block}
+#cFps.zero{color:var(--ink2)}
 #volBox{display:inline-flex;align-items:center;gap:7px;color:var(--ink2)}
 #volBox svg{width:18px;height:18px}
 #volIcon{display:inline-flex;color:inherit;padding:3px;border-radius:7px}#volIcon:hover{color:var(--ink);background:var(--btn)}
@@ -278,7 +282,9 @@ input[type=range]::-moz-range-thumb{width:14px;height:14px;border:0;border-radiu
 .netRoomsHead{display:flex;align-items:center;justify-content:space-between;gap:10px}
 .netRoomsHead .ib{padding:4px 12px;min-height:0}
 .netKeysLine{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:4px 0 8px;font-size:13px;color:var(--ink2)}
-.netKeysLine .kbd{font:750 12px var(--font);color:var(--ink);padding:4px 10px;border-radius:7px;background:var(--accT);box-shadow:inset 0 0 0 1px var(--line2)}
+.netKeysLine .kbd{font:750 12px var(--font);color:var(--ink);padding:4px 10px;border-radius:7px;background:var(--accT);box-shadow:inset 0 0 0 1px var(--line2);transition:.12s}
+.netKeysLine button.kbd:hover{background:var(--acc);color:#fff;box-shadow:none}
+.netKeysLine button.kbd.cap{color:var(--warn);background:none;box-shadow:inset 0 0 0 1px var(--warn)}
 .netKeysLine .rl{margin-left:6px;font-size:11px;letter-spacing:.4px;text-transform:uppercase;color:var(--ink3)}
 /* «НАЧАТЬ» посреди экрана игры, пока первый кадр на паузе */
 #netGo{position:absolute;inset:0;z-index:5;display:none;align-items:center;justify-content:center;pointer-events:none}
@@ -424,13 +430,13 @@ input[type=range]::-moz-range-thumb{width:14px;height:14px;border:0;border-radiu
 .netStat[data-net=reconn]>i{background:#ffc93d;animation:netBlink 1s infinite}
 .netStat[data-net=down]>i{background:#ff5470;box-shadow:0 0 8px #ff5470}
 /* имя игрока в шапке окна сети */
-.netNickBox{display:inline-flex;align-items:center;height:30px;margin-left:12px;border-radius:9px;background:var(--well);
+.netNickBox{display:inline-flex;align-items:stretch;height:30px;margin-left:12px;border-radius:9px;background:var(--well);
   box-shadow:inset 0 0 0 1px var(--line2);overflow:hidden;min-width:0;max-width:210px;transition:box-shadow .12s,opacity .15s}
 .netNickBox:focus-within{box-shadow:inset 0 0 0 2px var(--acc2)}
-.netNickBox>span{flex:none;padding:0 7px 0 9px;font-size:11px;font-weight:750;letter-spacing:.4px;text-transform:uppercase;
-  color:var(--ink2);border-right:1px solid var(--line);line-height:30px;user-select:none}
-.netNickBox>input{width:128px;min-width:68px;flex:1;height:100%;padding:0 9px;border:0;outline:0;background:transparent;
-  font:inherit;font-size:13px;font-weight:700;color:var(--ink)}
+.netNickBox>span{display:inline-flex;align-items:center;flex:none;padding:0 8px 0 9px;font-size:11px;font-weight:750;letter-spacing:.4px;text-transform:uppercase;
+  color:var(--ink2);border-right:1px solid var(--line);line-height:1;user-select:none}
+.netNickBox>input{width:128px;min-width:68px;flex:1;height:100%;padding:0 9px;margin:0;border:0;outline:0;background:transparent;
+  font:inherit;font-size:13px;font-weight:700;line-height:1;color:var(--ink)}
 .netNickBox>input::placeholder{color:var(--ink2);font-weight:600;opacity:.8}
 .netNickBox.lock{opacity:.65}
 .netNickBox.lock>input{cursor:default}
@@ -492,21 +498,20 @@ input[type=range]::-moz-range-thumb{width:14px;height:14px;border:0;border-radiu
 .plusBtn{margin-left:6px;color:var(--acc2)}
 .plusBtn svg{stroke:currentColor;fill:none;stroke-linejoin:round}
 .plusSub{font-size:12.5px;font-weight:650;color:var(--ink2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.plusList{flex:1;overflow:auto;padding:16px 18px;display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,360px));gap:16px;align-content:start}
-.plusCard{background:var(--card);box-shadow:inset 0 0 0 1px var(--line2),0 8px 24px var(--shadow);border-radius:16px;padding:12px;display:flex;flex-direction:column;gap:6px}
-.plusPic{position:relative;border-radius:10px;overflow:hidden;background:#000;aspect-ratio:4/3}
+.plusList{flex:1;overflow:auto;padding:16px 18px;display:grid;grid-template-columns:repeat(auto-fill,minmax(205px,235px));gap:14px;align-content:start}
+.plusCard{background:var(--card);box-shadow:inset 0 0 0 1px var(--line2),0 8px 24px var(--shadow);border-radius:14px;padding:10px;display:flex;flex-direction:column;gap:7px;align-items:stretch}
+.plusPic{position:relative;border-radius:9px;overflow:hidden;background:#000;aspect-ratio:4/3;width:130px;max-width:100%;margin:0 auto}
 .plusPic img{width:100%;height:100%;display:block;image-rendering:pixelated}
-.plusTag{position:absolute;top:8px;left:8px;padding:2px 8px;border-radius:7px;font-size:11px;font-weight:800;letter-spacing:1px;color:#fff;
-  background:linear-gradient(135deg,var(--acc),var(--acc2));box-shadow:0 0 14px var(--accG)}
-.plusCard h3{margin:4px 0 0;font-size:17px;font-weight:800}
-.plusYr{font-size:12px;font-weight:650;color:var(--ink2)}
-.plusCard p{margin:2px 0 4px;font-size:13px;line-height:1.45;font-weight:600}
-.plusBtns{display:flex;gap:8px;flex-wrap:wrap}
+.plusTag{position:absolute;top:5px;left:5px;padding:1px 6px;border-radius:5px;font-size:9.5px;font-weight:800;letter-spacing:.8px;color:#fff;
+  background:linear-gradient(135deg,var(--acc),var(--acc2));box-shadow:0 0 10px var(--accG)}
+.plusCard h3{margin:2px 0 0;font-size:14.5px;font-weight:800;text-align:center}
+.plusBtns{display:flex;gap:6px;justify-content:center;flex-wrap:wrap}
+.plusBtns .pill{height:31px;padding:0 12px;font-size:12.5px}
 .plusGo{box-shadow:inset 0 0 0 1px var(--acc2)}
 .netAlphabet .plusTab{padding:0 10px;color:var(--acc2);font-weight:800}
-.plusTempo{display:flex;align-items:center;gap:10px;margin:2px 0 6px;font-size:12.5px;font-weight:700}
-.plusTempo input{flex:1;accent-color:var(--acc2);min-width:80px}
-.plusTv{min-width:104px;text-align:right;font-variant-numeric:tabular-nums}
+.plusTempo{display:flex;align-items:center;gap:6px;margin:0;font-size:11.5px;font-weight:700}
+.plusTempo input{flex:1;accent-color:var(--acc2);min-width:54px;width:auto}
+.plusTv{min-width:74px;text-align:right;font-variant-numeric:tabular-nums;font-size:11px}
 /* верхняя часть каталога — своя непрозрачная подложка, чтобы не сливалась с обоями */
 .catTop{flex:none;background:var(--card);box-shadow:inset 0 0 0 1px var(--line2),0 10px 30px var(--shadow);
   border-radius:0 0 16px 16px;padding-bottom:9px;margin-bottom:6px}
@@ -820,7 +825,7 @@ select option{background:var(--panel);color:var(--ink)}
     <div id="empty">
       <div id="netMsg" style="display:none"></div>
       <button class="orb" id="orb" title="Открыть файл"></button>
-      <div class="pills"><button class="pill" id="bOpen2">Открыть игру <kbd>Ctrl+O</kbd></button><button class="pill" id="bCat2">Каталог игр <kbd>Ctrl+L</kbd></button><button class="pill" id="bNet2">Игра по сети <kbd>Ctrl+N</kbd></button></div>
+      <div class="pills"><button class="pill" id="bOpen2">Открыть игру <kbd>Ctrl+O</kbd></button><button class="pill" id="bCat2">Каталог игр <kbd>Ctrl+L</kbd></button><button class="pill" id="bPlus2">Улучшенные версии <kbd>Plus</kbd></button><button class="pill" id="bNet2">Игра по сети <kbd>Ctrl+N</kbd></button></div>
       <div class="hint">Перетащите файл в окно или откройте меню правой кнопкой мыши.<br>Щёлкните правой кнопкой по верхней панели, чтобы добавить значки.</div>
       <div id="ctlHint">
         <div class="ctlKeys" id="ctlPrimary"></div>
@@ -846,7 +851,7 @@ select option{background:var(--panel);color:var(--ink)}
     <button class="chip" id="cZip" style="display:none" title="Файлы в архиве"><span id="zipTxt"></span> ▾</button>
     <span id="fname"><span id="brandName">Spectra Lumen ZX</span><button id="bUpdate" class="updBtn" style="display:none" title="Нажмите, чтобы обновить без перезапуска">Update</button><span id="verTxt"> · ver __APP_VER__</span></span>
     <button class="chip" id="cCpu" title="Частота процессора"><span id="cpuTxt">ЦП</span></button>
-    <button class="chip" id="cFps" title="Смешивание кадров"><span id="fpsTxt">FPS</span></button>
+    <button class="chip" id="cFps" title="Frame Mesh — смешивание кадров"><span id="fpsTxt">FM</span><svg class="fmOff" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M5.5 5.5l13 13"/></svg></button>
     <button class="chip" id="cFil" title="Фильтр картинки — щёлкните, чтобы сменить"><span id="filTxt">фильтр</span></button>
     <button class="chip" id="cPad" title="Тип управления — щёлкните, чтобы сменить"><i></i><span id="padTxt">управление</span></button>
     <span id="volBox" title="Громкость"><button id="volIcon" title="Выключить / включить звук"><svg viewBox="0 0 24 24"><path d="M4 10v4h4l5 4V6L8 10z"/><path class="wave" d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/><path class="cut" d="M3 3l18 18"/></svg></button><input type="range" id="vol" min="0" max="100" value="70"></span>
