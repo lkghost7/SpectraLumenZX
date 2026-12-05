@@ -153,6 +153,8 @@ Ctrl+N или кнопка «Игра по сети». Вверху окна с�
   `http://IP:47800` — должна появиться строка «сервер работает». Подойдёт и Radmin VPN / ZeroTier: тогда адрес из той сети.
 - Свой сервер на Linux/VPS: `python3 netrelay.py 47800`, оба подключаются к нему через «Ввести IP-адрес».
 
-## Лицензия
+## Лицензия / Code Signing & Privacy
 
-Проект распространяется с открытым исходным кодом под лицензией **[MIT](LICENSE)**.
+- Проект распространяется с открытым исходным кодом под лицензией **[MIT](LICENSE)**.
+- **[Privacy Policy](PRIVACY.md)**
+- **Code Signing Policy:** Free code signing provided by [SignPath.io](https://signpath.io/), certificate by [SignPath Foundation](https://signpath.org/). This program will not transfer any information to other networked systems unless specifically requested by the user (netplay, catalog download, optional feedback submission, or update check).
