@@ -5,7 +5,7 @@ import gzip, hashlib, json, os, pathlib, platform, re, subprocess, sys, tempfile
 REPO = 'lkghost7/SpectraLumenZX'
 BRANCH = 'main'
 DEFAULT_MANIFEST_URL = f'https://raw.githubusercontent.com/{REPO}/{BRANCH}/updates/version.json'
-DEFAULT_FEEDBACK_URL = ''
+DEFAULT_FEEDBACK_URL = 'https://slzx-feedback.lkghost7.workers.dev'
 
 _LAST_MANIFEST = {}
 

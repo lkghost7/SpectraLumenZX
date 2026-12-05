@@ -1,0 +1,7 @@
+name = "slzx-feedback"
+main = "cloudflare_worker.js"
+compatibility_date = "2026-12-01"
+
+[vars]
+GITHUB_REPO = "lkghost7/SpectraLumenZX"
+GITHUB_BRANCH = "main"

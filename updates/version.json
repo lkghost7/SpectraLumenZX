@@ -2,10 +2,10 @@
   "version": "0.63",
   "min_exe": "0.63",
   "bundle_url": "https://raw.githubusercontent.com/lkghost7/SpectraLumenZX/main/updates/bundle.json.gz",
-  "sha256": "d3936c7a563c76c8554e611eae8bb4950e359c09ff03930bf2ae8e4bce1d2888",
-  "size": 196736,
+  "sha256": "f2e529aac1a16411e044362b5ee7fd796db0ee8eb15ac919e2cb53e12f3d1618",
+  "size": 196756,
   "notes": "Автообновление без перезапуска, баг-репорты и пожелания",
-  "feedback_url": "",
+  "feedback_url": "https://slzx-feedback.lkghost7.workers.dev",
   "exe_url": "https://github.com/lkghost7/SpectraLumenZX/releases/latest/download/SpectraLumenZX.exe",
-  "updated_at": "2026-12-05T16:22:27Z"
+  "updated_at": "2026-12-05T17:44:05Z"
 }
