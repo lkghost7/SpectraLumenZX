@@ -69,7 +69,22 @@ def build(notes=None):
     tpl = (S / 'src' / 'index.html').read_text(encoding='utf8')
     i18n_js = (S / 'src' / 'i18n.js').read_text(encoding='utf8')
     app_js = i18n_js + '\n' + (S / 'src' / 'app.js').read_text(encoding='utf8')
-    cat_js = (S / 'src' / 'cat.js').read_text(encoding='utf8')
+    cat_extra = []
+    ex_dir = S / 'extra'
+    if (ex_dir / 'DizzyVIII_RUS.tap').is_file():
+        tap_b = (ex_dir / 'DizzyVIII_RUS.tap').read_bytes()
+        pic_b = (ex_dir / 'dizzy8.png').read_bytes() if (ex_dir / 'dizzy8.png').is_file() else b''
+        cat_extra.append({
+            'sec': 'Translate',
+            't': 'Dizzy 8 - Wonderful Dizzy',
+            'fy': "The Oliver Twins, Codemasters'20",
+            'ver': 'RUS',
+            'f': 'DizzyVIII_RUS.tap',
+            's': len(tap_b),
+            'ic': base64.b64encode(pic_b).decode() if pic_b else '',
+            'd': base64.b64encode(tap_b).decode(),
+        })
+    cat_js = 'const CAT_EXTRA=' + json.dumps(cat_extra, ensure_ascii=False) + ';\n' + (S / 'src' / 'cat.js').read_text(encoding='utf8')
     net_code = (
         (S / 'src' / 'photon.js').read_text(encoding='utf8') + '\n'
         + (S / 'src' / 'transport.js').read_text(encoding='utf8') + '\n'

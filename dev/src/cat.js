@@ -12,6 +12,8 @@
   const VIRT = ['EN', 'ALL'];
   const title = g => (g && g.t) || String(g && g.f || g || '').replace(/\.[^.]+$/, '').replace(/_/g, ' ').trim();
   const b64 = s => { const b = atob(s), a = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) a[i] = b.charCodeAt(i); return a; };
+  const EXTRA = typeof CAT_EXTRA !== 'undefined' && Array.isArray(CAT_EXTRA) ? CAT_EXTRA : [];
+  const extraFor = sec => EXTRA.filter(x => sec === 'ALL' || x.sec === sec || (sec === 'EN' && EN_SECS.includes(x.sec)));
   const ALL_IDX_URL = 'https://raw.githubusercontent.com/lkghost7/SpectraLumenZX/main/updates/catall.json.gz';
 
   const api = () => (window.pywebview && pywebview.api && pywebview.api.cat) ? pywebview.api : null;
@@ -198,11 +200,12 @@
     const sMap = j.s;
     const list = [];
     for (const name of ORDER) {
-      const n = (sMap[name] || []).length;
+      const n = (sMap[name] || []).length + extraFor(name).length;
       list.push({ name, n });
     }
-    const enN = EN_SECS.reduce((acc, k) => acc + (sMap[k] || []).length, 0);
-    const allN = ORDER.reduce((acc, k) => acc + (sMap[k] || []).length, 0);
+    const enN = EN_SECS.reduce((acc, k) => acc + (sMap[k] || []).length, 0) + extraFor('EN').length;
+    const allN = ORDER.reduce((acc, k) => acc + (sMap[k] || []).length, 0) + EXTRA.length;
+    allData._total = allN;
     list.push({ name: 'EN', n: enN });
     list.push({ name: 'ALL', n: allN });
     allSecs = list;
@@ -252,21 +255,36 @@
     const out = [];
     for (const p of parts) {
       const arr = sMap[p];
-      if (!arr) continue;
-      for (let i = 0; i < arr.length; i++) {
-        const r = arr[i]; // [title, firm_year, version, archive, offset, comp_size]
+      if (arr) {
+        for (let i = 0; i < arr.length; i++) {
+          const r = arr[i]; // [title, firm_year, version, archive, offset, comp_size]
+          out.push({
+            sec: p,
+            t: r[0] || '',
+            fy: r[1] || '',
+            ver: r[2] || '',
+            f: r[3] || '',
+            o: r[4] || 0,
+            c: r[5] || 0,
+            key: ((r[0] || '') + ' ' + (r[1] || '') + ' ' + (r[2] || '') + ' ' + (r[3] || '')).toLowerCase()
+          });
+        }
+      }
+      for (const ex of extraFor(p)) {
         out.push({
-          sec: p,
-          t: r[0] || '',
-          fy: r[1] || '',
-          ver: r[2] || '',
-          f: r[3] || '',
-          o: r[4] || 0,
-          c: r[5] || 0,
-          key: ((r[0] || '') + ' ' + (r[1] || '') + ' ' + (r[2] || '') + ' ' + (r[3] || '')).toLowerCase()
+          sec: ex.sec,
+          t: ex.t,
+          fy: ex.fy || '',
+          ver: ex.ver || '',
+          f: ex.f,
+          o: 0,
+          c: ex.s || 0,
+          _extra: ex,
+          key: (ex.t + ' ' + (ex.fy || '') + ' ' + (ex.ver || '') + ' ' + ex.f).toLowerCase()
         });
       }
     }
+    if (extraFor(secName).length) out.sort((a, b) => a.t.toLowerCase().localeCompare(b.t.toLowerCase()));
     return out;
   }
 
@@ -305,7 +323,7 @@
   function updateAllStatus() {
     if (!info) return;
     if (q) info.textContent = 'Найдено: ' + allFiltered.length + ' из ' + allRows.length + ' · все релизы';
-    else info.textContent = allRows.length + ' игр · все релизы (архив ' + (allData && allData.count ? allData.count : allRows.length) + ')';
+    else info.textContent = allRows.length + ' игр · все релизы (архив ' + (allData && (allData._total || allData.count) ? (allData._total || allData.count) : allRows.length) + ')';
   }
 
   function appendAllBatch() {
@@ -345,6 +363,7 @@
   }
 
   async function fetchAllEntry(r) {
+    if (r && r._extra && r._extra.d) return { ok: true, name: r._extra.f, data: r._extra.d };
     const res = await call('all_game', r.sec, r.f, r.o, r.c);
     if (res && res.ok) return res;
     if (res && /неизвестный запрос/i.test(String(res.text || ''))) {
@@ -415,7 +434,7 @@
       info.textContent = 'Читаю список разделов…';
       const r = await call('open');
       if (!r || !r.ok) { info.textContent = 'Не получилось открыть каталог: ' + ((r && r.text) || 'нет связи'); return; }
-      secs = r.sections;
+      secs = r.sections.map(s => ({ ...s, n: s.n + extraFor(s.name).length }));
       renderTabs();
       const first = secs.find(s => s.n > 0);
       if (first) pick(first.name); else info.textContent = 'В каталоге пока нет игр.';
@@ -447,7 +466,13 @@
     busy = false;
     if (tok !== loadTok) return;
     if (!r || !r.ok) { info.textContent = 'Не получилось: ' + ((r && r.text) || 'нет связи'); return; }
-    games = r.games; total = r.total || games.length;
+    games = r.games.map((g, pi) => ({ ...g, _pi: pi }));
+    const exList = extraFor(name);
+    if (exList.length) {
+      for (const ex of exList) games.push({ f: ex.f, p: ex.sec, t: ex.t, i: ex.ic ? 1 : 0, s: ex.s || 0, _pi: -1, _extra: ex });
+      games.sort((a, b) => title(a).toLowerCase().localeCompare(title(b).toLowerCase()));
+    }
+    total = (r.total || r.games.length) + exList.length;
     renderCards();
     info.textContent = countTxt() + ' · загружаю картинки…';
     setupBlocks(tok);
@@ -490,6 +515,17 @@
   function setupBlocks(tok) {
     state = new Uint8Array(cards.length);    // 0 — нет, 1 — качается, 2 — готово
     got = 0; flight = 0; seen.clear(); center = 0;
+    for (let i = 0; i < games.length; i++) {
+      const ex = games[i]._extra;
+      if (!ex) continue;
+      state[i] = 2; got++;
+      const k = games[i].f.replace(/\.[^.]+$/, '');
+      if (ex.ic) {
+        icons[k] = ex.ic;
+        cards[i]._pic.style.backgroundImage = 'url(data:image/png;base64,' + ex.ic + ')';
+        cards[i]._pic.classList.add('has');
+      } else cards[i]._pic.classList.add('nopic');
+    }
     if (io) io.disconnect();
     io = new IntersectionObserver(es => {
       for (const e of es) { const i = e.target._i; if (e.isIntersecting) seen.add(i); else seen.delete(i); }
@@ -533,7 +569,8 @@
       if (!ch.length) break;
       for (const i of ch) { state[i] = 1; cards[i].classList.add('ld'); }
       flight++;
-      call('icons2', cur, ch, null, false, (k, u) => put(tok, k, u)).then(r => {
+      const pyIdx = ch.map(i => games[i]._pi).filter(pi => pi >= 0);
+      call('icons2', cur, pyIdx, null, false, (k, u) => put(tok, k, u)).then(r => {
         if (tok !== loadTok) return;
         flight--;
         for (const i of ch) if (state[i] === 1) {
@@ -566,6 +603,11 @@
 
   async function play(g, card) {
     if (busy) return;
+    if (g && g._extra && g._extra.d) {
+      close();
+      try { window.ZXApp.openFile(g._extra.f, b64(g._extra.d)); } catch (e) { console.error(e); }
+      return;
+    }
     busy = true; card.classList.add('wait');
     info.textContent = 'Загружаю ' + title(g) + '…';
     const r = await call('game', g.p || cur, g.f);

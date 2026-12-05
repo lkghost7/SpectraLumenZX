@@ -865,7 +865,9 @@ def run_webview():
                 fname = os.path.basename(str(name or 'game.zip'))
                 raw = base64.b64decode(data_b64)
                 dlg_type = webview.FileDialog.SAVE if hasattr(webview, 'FileDialog') else webview.SAVE_DIALOG
-                res = win.create_file_dialog(dlg_type, save_filename=fname, file_types=('ZIP archive (*.zip)', 'All files (*.*)'))
+                ext = os.path.splitext(fname)[1].lower().lstrip('.')
+                ftypes = (f'{ext.upper()} file (*.{ext})', 'All files (*.*)') if ext else ('All files (*.*)',)
+                res = win.create_file_dialog(dlg_type, save_filename=fname, file_types=ftypes)
                 if not res:
                     return {'ok': False, 'cancel': True}
                 dst = res[0] if isinstance(res, (list, tuple)) else str(res)

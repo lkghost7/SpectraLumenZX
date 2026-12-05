@@ -1,12 +1,12 @@
 {
-  "version": "0.77",
+  "version": "0.78",
   "min_exe": "0.74",
-  "bundle_url": "https://raw.githubusercontent.com/lkghost7/SpectraLumenZX/v0.77/updates/bundle.json.gz",
+  "bundle_url": "https://raw.githubusercontent.com/lkghost7/SpectraLumenZX/v0.78/updates/bundle.json.gz",
   "bundle_fallback_url": "https://raw.githubusercontent.com/lkghost7/SpectraLumenZX/main/updates/bundle.json.gz",
-  "sha256": "fb9b0b822e611a3eb24237b30602ced9f8dd491f13f81766d336b4d0b4760ec8",
-  "size": 226103,
-  "notes": "Исправлено автообновление через несколько версий подряд (неизменяемые теги без рассинхрона SHA-256 и надёжный перезапуск при обновлении .exe)",
+  "sha256": "3e99fe06ad90e46f8360266011fa0e57fc00e95ff21e6d69eda18115393991b0",
+  "size": 361108,
+  "notes": "Небольшие исправления интерфейса каталога и стабильности",
   "feedback_url": "https://slzx-feedback.lkghost7.workers.dev",
   "exe_url": "https://github.com/lkghost7/SpectraLumenZX/releases/latest/download/SpectraLumenZX.exe",
-  "updated_at": "2026-12-05T23:23:37Z"
+  "updated_at": "2026-12-05T23:38:55Z"
 }
