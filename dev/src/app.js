@@ -1174,12 +1174,13 @@
     const r = (anchor || $('#cCpu')).getBoundingClientRect(); placeMenu(m, r.left, r.top - 6, true);
   }
   function fpsMenu(anchor) {
-    const m = $('#mFil'); m.innerHTML = ''; m.appendChild(el('div', 'cap', 'Frame Mesh'));
-    const r3 = el('div', 'frow plain'); r3.appendChild(el('span', 'fname', 'Сила'));
+    const m = $('#mFil'); m.innerHTML = '';
+    const row = el('div', 'fmRow');
+    row.appendChild(el('span', '', 'Frame Mesh'));
     const sl = el('input'); sl.type = 'range'; sl.min = 0; sl.max = 100; sl.step = 5; sl.value = cfg.fps;
-    const vv = el('b', '', cfg.fps > 0 ? cfg.fps + '%' : 'выкл');
-    sl.oninput = () => { setFps(+sl.value); vv.textContent = cfg.fps > 0 ? cfg.fps + '%' : 'выкл'; };
-    r3.appendChild(sl); r3.appendChild(vv); m.appendChild(r3);
+    const vv = el('b', '', cfg.fps > 0 ? cfg.fps + '%' : '');
+    sl.oninput = () => { setFps(+sl.value); vv.textContent = cfg.fps > 0 ? cfg.fps + '%' : ''; };
+    row.append(sl, vv); m.appendChild(row);
     m.appendChild(el('div', 'cap', 'Кадры Спектрума смешиваются между собой: движение идёт плавнее.'));
     const r = (anchor || $('#cFps')).getBoundingClientRect(); placeMenu(m, r.left, r.top - 6, true);
   }
@@ -1199,7 +1200,7 @@
     const isPlus = !!(plus && plus.on), fmOff = !isPlus && cfg.fps <= 0;
     $('#cFps').classList.toggle('zero', fmOff);
     $('#cFps').title = isPlus ? 'Frame Mesh: режим Plus' : fmOff ? 'Frame Mesh — выкл (щёлкните, чтобы включить)' : 'Frame Mesh: ' + cfg.fps + '%';
-    $('#fpsTxt').textContent = isPlus ? 'FM: Plus' : fmOff ? 'FM' : 'FM: ' + cfg.fps + '%';
+    $('#fpsTxt').textContent = isPlus ? 'Mesh: Plus' : fmOff ? 'Mesh' : 'Mesh: ' + cfg.fps + '%';
   }
   const popClick = (chip, fn) => { const h = e => { e.stopPropagation(); const was = $('#mFil').classList.contains('show'); hideMenus(); if (!was) fn(); }; chip.onclick = h; chip.oncontextmenu = e => { e.preventDefault(); h(e); }; };
   popClick($('#cCpu'), () => { if (netLock()) { toast(plus && plus.on ? 'В сетевой игре темп меняется только в комнате до старта' : 'В сетевой игре частота процессора не меняется'); return; } cpuMenu(); }); popClick($('#cFps'), () => fpsMenu());

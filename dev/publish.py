@@ -48,16 +48,16 @@ def main():
         print('Git-репозиторий ещё не инициализирован. См. GITHUB_SETUP.md')
         return 1
 
-    try:
-        run(['git', 'pull', '--rebase', 'origin', 'main'])
-    except subprocess.CalledProcessError:
-        print('Предупреждение: git pull --rebase не выполнен (возможно, первый push). Продолжаю...')
-
     run(['git', 'add', '-A'])
     st = subprocess.check_output(['git', 'status', '--porcelain'], cwd=str(ROOT), text=True).strip()
     msg = f'v{ver}' + (f': {notes}' if notes else '')
     if st:
         run(['git', 'commit', '-m', msg])
+
+    try:
+        run(['git', 'pull', '--rebase', 'origin', 'main'])
+    except subprocess.CalledProcessError:
+        print('Предупреждение: git pull --rebase не выполнен (возможно, первый push). Продолжаю...')
 
     run(['git', 'push', '-u', 'origin', 'main'])
 

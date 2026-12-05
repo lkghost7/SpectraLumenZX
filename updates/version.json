@@ -1,11 +1,11 @@
 {
-  "version": "0.64",
+  "version": "0.65",
   "min_exe": "0.63",
   "bundle_url": "https://raw.githubusercontent.com/lkghost7/SpectraLumenZX/main/updates/bundle.json.gz",
-  "sha256": "f07bbd961f40ba81de7fa075b3bf3d4aa86094aabe458cacf4f59e44b44bbd46",
-  "size": 197180,
-  "notes": "Панель по умолчанию, Frame Mesh (FM), компактный Plus, переназначение клавиш в сетевой комнате, пункт в меню и HANDOFF_RELEASE.md",
+  "sha256": "1b111f03b8144e6000d89ab9e155f31656fb0897b541175a53fc7203b8934569",
+  "size": 197242,
+  "notes": "Frame Mesh: надпись Mesh внизу, ползунок в один ряд с Frame Mesh (толще на 30%), убраны Сила и выкл",
   "feedback_url": "https://slzx-feedback.lkghost7.workers.dev",
   "exe_url": "https://github.com/lkghost7/SpectraLumenZX/releases/latest/download/SpectraLumenZX.exe",
-  "updated_at": "2026-12-05T18:21:11Z"
+  "updated_at": "2026-12-05T18:30:14Z"
 }

@@ -209,6 +209,13 @@ input[type=range]::-moz-range-thumb{width:14px;height:14px;border:0;border-radiu
 .menu .cap{padding:6px 10px 4px;color:var(--ink2);font-size:11px;font-weight:700;letter-spacing:.4px;line-height:1.5}
 .menu .mrow{display:flex;align-items:center;gap:9px;padding:6px 10px 8px;color:var(--ink);font-size:12.5px;font-weight:600}
 .menu .mrow input{flex:1;min-width:90px}.menu .mrow b{min-width:72px;text-align:right}
+.menu .fmRow{display:flex;align-items:center;gap:10px;padding:6px 10px 4px;color:var(--ink);font-size:12.5px;font-weight:700}
+.menu .fmRow span{white-space:nowrap}
+.menu .fmRow input[type=range]{flex:1;min-width:110px;height:6px;border-radius:3px}
+.menu .fmRow input[type=range]::-webkit-slider-thumb{width:18px;height:18px}
+.menu .fmRow input[type=range]::-moz-range-thumb{width:18px;height:18px}
+.menu .fmRow b{min-width:34px;text-align:right;font-variant-numeric:tabular-nums}
+.menu .fmRow b:empty{min-width:0}
 .sw{display:grid;grid-template-columns:repeat(5,1fr);gap:7px;padding:4px 8px 6px}
 .sw button{aspect-ratio:1.5;border-radius:7px;background:#000 center/cover no-repeat;box-shadow:inset 0 0 0 1px rgba(255,255,255,.28)}
 .sw button:hover{transform:scale(1.06)}
@@ -851,7 +858,7 @@ select option{background:var(--panel);color:var(--ink)}
     <button class="chip" id="cZip" style="display:none" title="Файлы в архиве"><span id="zipTxt"></span> ▾</button>
     <span id="fname"><span id="brandName">Spectra Lumen ZX</span><button id="bUpdate" class="updBtn" style="display:none" title="Нажмите, чтобы обновить без перезапуска">Update</button><span id="verTxt"> · ver __APP_VER__</span></span>
     <button class="chip" id="cCpu" title="Частота процессора"><span id="cpuTxt">ЦП</span></button>
-    <button class="chip" id="cFps" title="Frame Mesh — смешивание кадров"><span id="fpsTxt">FM</span><svg class="fmOff" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M5.5 5.5l13 13"/></svg></button>
+    <button class="chip" id="cFps" title="Frame Mesh — смешивание кадров"><span id="fpsTxt">Mesh</span><svg class="fmOff" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M5.5 5.5l13 13"/></svg></button>
     <button class="chip" id="cFil" title="Фильтр картинки — щёлкните, чтобы сменить"><span id="filTxt">фильтр</span></button>
     <button class="chip" id="cPad" title="Тип управления — щёлкните, чтобы сменить"><i></i><span id="padTxt">управление</span></button>
     <span id="volBox" title="Громкость"><button id="volIcon" title="Выключить / включить звук"><svg viewBox="0 0 24 24"><path d="M4 10v4h4l5 4V6L8 10z"/><path class="wave" d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/><path class="cut" d="M3 3l18 18"/></svg></button><input type="range" id="vol" min="0" max="100" value="70"></span>
