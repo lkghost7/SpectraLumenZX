@@ -73,6 +73,7 @@ def build(notes=None):
     net_code = (
         (S / 'src' / 'photon.js').read_text(encoding='utf8') + '\n'
         + (S / 'src' / 'transport.js').read_text(encoding='utf8') + '\n'
+        + (S / 'src' / 'netcheats.js').read_text(encoding='utf8') + '\n'
         + (S / 'src' / 'net.js').read_text(encoding='utf8')
     )
     net_data = (

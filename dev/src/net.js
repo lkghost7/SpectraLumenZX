@@ -10,7 +10,7 @@
     CHAT: 16, PAUSE: 17, RST: 18, GONE: 19 };
   // Ревизия сетевого протокола: чат, общая пауза и рестарт с согласия второго. Входит в номер комнаты,
   // чтобы старые версии не видели новых комнат (у них пауза не работает, игра бы встала).
-  const NET_REV = 4;            // 3: частота процессора хоста в START; 4: комнаты на троих (места, GONE)
+  const NET_REV = 5;            // 3: частота процессора хоста в START; 4: комнаты на троих (места, GONE); 5: бесконечные жизни хоста в LOBBY/START
   // Нажатия и пинг — по быстрому каналу WebRTC (без повторов, без очереди: потерю закроет NEED), остальное — по надёжному.
   const FAST = new Set([EV.IN, EV.PING, EV.PONG, EV.NEED]);
   // ---------- способ связи ----------
@@ -188,6 +188,10 @@
   const plusTempoLabel = v => plusTempoPct(v) + ' · ×' + plusTempoSpeed(v).toFixed(2);
   let netPlusTempo = 0, hostPlusTempo = 0, startPlusTempo = 0;
   const roomPlusTempo = useStart => plusTempoOk(useStart ? startPlusTempo : (host ? netPlusTempo : hostPlusTempo));
+  // Бесконечные жизни (читы): выбирает хост в комнате рядом с частотой ЦП, у второго подтягивается сама.
+  const hasInf = g => !!(g && typeof NETCHEATS !== 'undefined' && NETCHEATS[g.id]);
+  let netInfSel = false, hostInf = false, startInf = false;
+  const roomInf = useStart => !!(hasInf(pick) && (useStart ? startInf : (host ? netInfSel : hostInf)));
   // Чат комнаты: у каждого свой цвет по месту — хост красный, второй зелёный, третий фиолетовый.
   const CHAT_COLORS = ['#ff5b5b', '#3fd97f', '#b47cff'];
   let chatLog = [], chatEl = null, chatList = null, chatInp = null, chatSide = null;
@@ -271,6 +275,7 @@
       if (started) { if (reconn) reconnOk(); return; }   // вернулись в ту же комнату посреди игры
       st = 'lobby'; myReady = false; roomAt = performance.now();
       chatReset(); chatSys(host ? 'Комната ' + code + ' создана — ждём второго игрока' : 'Вы вошли в комнату ' + code);
+      netInfSel = false; hostInf = false; startInf = false;
       if (!host) { hostCpu = 1; hostPlusTempo = 0; }
       else if (pick && pick.plus) netPlusTempo = plusTempoOk(lsGet('zx.plusTempo.' + pick.plus, '0'));
       if (!host) myDev = DEVS[0];        // уточним, когда узнаем выбор хозяина
@@ -327,7 +332,7 @@
   const rtcBusy = () => netMode === 'rtc' && !!link && (link.st === 'open' || link.st === 'connecting');
   const direct = () => !!(link && link.ok);
   const sendLobby = () => send(EV.LOBBY, host
-    ? { n: nick, d: myDev, r: myReady, k: netCpuSel, pt: pick && pick.plus ? netPlusTempo : undefined, ...(P3() ? { a: myActorNr(), ro: roster.map(x => ({ u: x.u, n: x.n })), np: rosterNp(), pl: started ? slotU : undefined } : {}) }
+    ? { n: nick, d: myDev, r: myReady, k: netCpuSel, pt: pick && pick.plus ? netPlusTempo : undefined, inf: hasInf(pick) ? (netInfSel ? 1 : 0) : undefined, ...(P3() ? { a: myActorNr(), ro: roster.map(x => ({ u: x.u, n: x.n })), np: rosterNp(), pl: started ? slotU : undefined } : {}) }
     : { n: nick, d: myDev, r: myReady, u: uid, a: myActorNr() });
   // чем хуже связь, тем больше кадров задержки: один кадр Спектрума — 20 мс
   const autoDelay = () => Math.max(2, Math.min(8, Math.round((ping / 2) / 20) + 2));
@@ -384,6 +389,7 @@
     clearInterval(lobbyPing); lobbyPing = null; askExit = false;
     rtcClose(tell); early = []; peerOff = false; roomAt = 0;
     st = 'pick'; host = false; myReady = false; hostCpu = 1; startK = 1; hostPlusTempo = 0; startPlusTempo = 0;
+    netInfSel = false; hostInf = false; startInf = false;
     roster = []; hostA = 0; lobbyNp = 2; np = 2; mySlot = 0; slotU = []; slotA = []; tin = {}; goneAt = {}; rxMax = {}; rstVotes = null;
     peer = { nick: '', dev: 'sinclair1', ready: false, here: false };
     api().netCpu(0);                                   // своя частота процессора снова своя
@@ -484,11 +490,12 @@
   function sendStart() {
     waitStart = false;
     gen++; startK = netCpuSel; startPlusTempo = pick && pick.plus ? plusTempoOk(netPlusTempo) : 0;
+    startInf = !!(hasInf(pick) && netInfSel);
     if (P3()) {                                          // места: хост и гости по порядку входа; двое — с компьютером, трое — без
       np = rosterNp(); slotU = [uid, ...roster.slice(0, 2).map(x => x.u)]; slotA = [myActorNr(), ...roster.slice(0, 2).map(x => x.a)]; mySlot = 0;
       const P = prof3(); devA = P.a; devB = P.b; devC = P.c || 'kempston';
-      send(EV.START, { a: devA, b: devB, c: devC, d: delay, g: pick.id, n: gen, k: startK, np, pl: slotU, ac: slotA });
-    } else send(EV.START, { a: devA, b: devB, d: delay, g: pick.id, n: gen, k: startK, pt: pick && pick.plus ? startPlusTempo : undefined });
+      send(EV.START, { a: devA, b: devB, c: devC, d: delay, g: pick.id, n: gen, k: startK, inf: startInf ? 1 : 0, np, pl: slotU, ac: slotA });
+    } else send(EV.START, { a: devA, b: devB, d: delay, g: pick.id, n: gen, k: startK, inf: startInf ? 1 : 0, pt: pick && pick.plus ? startPlusTempo : undefined });
     begin();
   }
 
@@ -667,6 +674,13 @@
           if (peer.here) chatSys('Хост поставил темп ' + plusTempoLabel(v));
         }
       }
+      if (!host && d.inf !== undefined) {
+        const inf = !!(d.inf && hasInf(pick));
+        if (inf !== hostInf) {
+          hostInf = inf;
+          if (peer.here) chatSys(inf ? 'Хост включил бесконечные жизни' : 'Хост выключил бесконечные жизни');
+        }
+      }
       peer = { nick: d.n, dev: d.d, ready: !!d.r, here: true };
       if (!host && peer.dev === myDev) {           // хозяин главнее: берём первое свободное по порядку
         myDev = DEVS.find(k => k !== peer.dev) || myDev; myReady = false; sendLobby();
@@ -675,6 +689,7 @@
     }
     else if (c === EV.START) {
       const re = started; devA = d.a; devB = d.b; delay = d.d; pick = gameById(d.g) || pick; gen = d.n | 0; startK = cpuOk(d.k); hostCpu = startK;
+      startInf = !!(d.inf && hasInf(pick)); hostInf = startInf;
       if (pick && pick.plus) { startPlusTempo = plusTempoOk(d.pt); hostPlusTempo = startPlusTempo; }
       if (P3()) {
         np = d.np === 3 ? 3 : 2; slotU = d.pl || []; slotA = d.ac || []; devC = d.c || 'kempston'; mySlot = slotU.indexOf(uid);
@@ -1006,12 +1021,14 @@
   function loadGame(n, useStart) {
     if (pick.plus) {
       api().plusStart(pick.plus, host ? 0 : 1, plusTempoSpeed(roomPlusTempo(!!useStart)));
+      if (roomInf(!!useStart) && typeof applyNetCheats === 'function') applyNetCheats(pick.id, api(), false);
       return;
     }          // Plus: та же игра с диска, загрузка и темп одинаковы у обоих (slot 0 хост / 1 гость)
     api().openFile(pick.t + '.' + (pick.ext || 'z80'), unb64(pick.d));
     // на троих — свой снимок: в меню игры все три водителя люди (третий на Kempston)
     const r = typeof NETREADY !== 'undefined' && ((n === 3 && NETREADY[pick.id + '_3p']) || NETREADY[pick.id]);
     if (r) api().netLoad(r);
+    if (roomInf(!!useStart) && typeof applyNetCheats === 'function') applyNetCheats(pick.id, api(), false);
   }
   // Игра стоит на первом кадре, на паузе и затемнена — ждём, когда хост нажмёт «Начать игру».
   function stage() {
@@ -1300,6 +1317,7 @@
         A.applyInputs(inputFor(p1, 0), inputFor(p2, 1), devA, devB, frame);
       }
       A.frame();
+      if (startInf && frame > 0 && frame % 30 === 0 && typeof applyNetCheats === 'function') applyNetCheats(pick.id, A, true);
       A.audioPush();
       // У части игр конец раунда определяется по надписи в экранной памяти.
       const ended = P.over?.(A.peek) || pick.endScreens?.some(pattern => pattern.every(([offset, value]) => A.screenByte(offset) === value));
@@ -1659,6 +1677,7 @@
       info.appendChild(el('div', 'netNote', 'Идёт сетевая игра · комната ' + code));
       info.appendChild(el('div', 'netNote', 'Вы — ' + (host ? 'игрок 1' : 'игрок 2') + ' · Kempston'
         + (pick && pick.plus ? ' · темп ' + plusTempoPct(roomPlusTempo(true)) : '')
+        + (roomInf(true) ? ' · бесконечные жизни' : '')
         + ' · пинг ' + (ping ? ping + ' мс' : '…') + ' · задержка ' + delay + ' кадр.'));
       r0.appendChild(im); r0.appendChild(info); body.appendChild(r0);
       const acts = el('div', 'netActs');
@@ -1735,6 +1754,18 @@
           sl.onchange = () => { netCpuSel = cpuOk(sl.value / 20); lsSet('zx.netcpu', String(netCpuSel)); api().netCpu(netCpuSel); sendLobby(); };
           cb.appendChild(sl); cb.appendChild(val);
         }
+        if (hasInf(pick)) {
+          const il = el('label', 'netInfChk');
+          il.title = 'Бесконечные жизни для обоих игроков. Включается до старта.';
+          const ic = el('input'); ic.type = 'checkbox'; ic.checked = netInfSel;
+          ic.onchange = () => {
+            netInfSel = ic.checked;
+            if (peer.here) chatSys(netInfSel ? 'Вы включили бесконечные жизни' : 'Вы выключили бесконечные жизни');
+            sendLobby();
+          };
+          il.appendChild(ic); il.appendChild(el('span', '', 'Бесконечные жизни'));
+          cb.appendChild(il);
+        }
         acts.appendChild(cb);
         body.appendChild(acts);
         if (!there) body.appendChild(el('div', 'note', 'Ждём второго игрока — кнопка загорится, когда он войдёт.'));
@@ -1750,6 +1781,9 @@
         } else {
           cb.appendChild(el('div', 'netCpuLab', 'Частота ЦП (выбирает хост)'));
           cb.appendChild(el('div', 'netCpuVal', cpuLabel(hostCpu)));
+        }
+        if (hasInf(pick)) {
+          cb.appendChild(el('div', 'netInfState' + (hostInf ? ' on' : ''), hostInf ? 'Бесконечные жизни: вкл' : 'Бесконечные жизни: выкл'));
         }
         acts.appendChild(cb);
         body.appendChild(acts);

@@ -1860,6 +1860,11 @@
     },
     openControls: () => openCtl(),
     peek: (address, bank) => bank === undefined ? zx.mem(address) : zx.ram[bank][address & 0x3FFF],
+    poke: (address, val, bank) => {
+      if (address < 0x4000) return;
+      if (bank === undefined) zx.poke(address, val & 255);
+      else if (zx.ram[bank]) zx.ram[bank][address & 0x3FFF] = val & 255;
+    },
     screenByte: offset => zx.ram[(zx.get7ffd() & 8) ? 7 : 5][offset],
     kempKeys: () => {                            // клавиши Kempston, как они настроены у игрока сейчас
       const r = { up: [], left: [], down: [], right: [], fire: [], turbo: [] };

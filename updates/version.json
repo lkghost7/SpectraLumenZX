@@ -1,11 +1,11 @@
 {
-  "version": "0.72",
+  "version": "0.73",
   "min_exe": "0.63",
   "bundle_url": "https://raw.githubusercontent.com/lkghost7/SpectraLumenZX/main/updates/bundle.json.gz",
-  "sha256": "04d810d103034074f9ed1114b92edba9ee553cd1961f620e7938e733e3320ef0",
-  "size": 218224,
-  "notes": "Полный перевод сетевой игры (окна лобби, комнаты, пароля, чата, кнопок НАЧАТЬ/ПРОДОЛЖИТЬ и верхнего статуса сети)",
+  "sha256": "1a27c8a9b8d3ca8104de19eb67cd13411b01bef8c841420f416b8cbae6b81830",
+  "size": 222969,
+  "notes": "Бесконечные жизни (читы) для 84 сетевых игр и Plus: галочка у хоста рядом с частотой ЦП, синхронизация с гостем и перевод EN/RU/ES",
   "feedback_url": "https://slzx-feedback.lkghost7.workers.dev",
   "exe_url": "https://github.com/lkghost7/SpectraLumenZX/releases/latest/download/SpectraLumenZX.exe",
-  "updated_at": "2026-12-05T20:06:34Z"
+  "updated_at": "2026-12-05T22:09:12Z"
 }
