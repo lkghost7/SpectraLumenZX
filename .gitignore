@@ -8,6 +8,7 @@
 # Временные и локальные файлы
 __pycache__/
 *.pyc
+.wrangler/
 /data/
 /crash.log
 /crash.old.log
