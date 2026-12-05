@@ -1199,9 +1199,8 @@
     }
     $('#cpuTxt').textContent = 'ЦП: ' + (plusCpu || (netCpuK ? cpuTxtK(netCpuK) + ' · хост' : cpuTxt()));
     const isPlus = !!(plus && plus.on), fmOff = !isPlus && cfg.fps <= 0;
-    $('#cFps').classList.toggle('zero', fmOff);
-    $('#cFps').title = isPlus ? 'Frame Mesh: режим Plus' : fmOff ? 'Frame Mesh — выкл (щёлкните, чтобы включить)' : 'Frame Mesh: ' + cfg.fps + '%';
-    $('#fpsTxt').textContent = isPlus ? 'Mesh: Plus' : fmOff ? 'Mesh' : 'Mesh: ' + cfg.fps + '%';
+    $('#cFps').title = isPlus ? 'Frame Mesh: режим Plus' : fmOff ? 'Frame Mesh: 0 (выкл)' : 'Frame Mesh: ' + cfg.fps + '%';
+    $('#fpsTxt').textContent = isPlus ? 'Mesh: Plus' : fmOff ? 'Mesh: 0' : 'Mesh: ' + cfg.fps + '%';
   }
   const popClick = (chip, fn) => { const h = e => { e.stopPropagation(); const was = $('#mFil').classList.contains('show'); hideMenus(); if (!was) fn(); }; chip.onclick = h; chip.oncontextmenu = e => { e.preventDefault(); h(e); }; };
   popClick($('#cCpu'), () => { if (netLock()) { toast(plus && plus.on ? 'В сетевой игре темп меняется только в комнате до старта' : 'В сетевой игре частота процессора не меняется'); return; } cpuMenu(); }); popClick($('#cFps'), () => fpsMenu());

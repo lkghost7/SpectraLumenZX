@@ -180,10 +180,6 @@ footer{height:40px}.menu button.it{font-weight:600}
 input[type=range]{-webkit-appearance:none;appearance:none;width:160px;height:4px;border-radius:2px;background:var(--line2);outline:none}
 input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:14px;height:14px;border-radius:50%;background:var(--acc);box-shadow:0 0 8px var(--accG)}
 input[type=range]::-moz-range-thumb{width:14px;height:14px;border:0;border-radius:50%;background:var(--acc)}
-#cFps{gap:5px}
-#cFps .fmOff{display:none;width:14px;height:14px;stroke:#ff6b6b;stroke-width:2.2;flex:none}
-#cFps.zero .fmOff{display:inline-block}
-#cFps.zero{color:var(--ink2)}
 #volBox{display:inline-flex;align-items:center;gap:7px;color:var(--ink2)}
 #volBox svg{width:18px;height:18px}
 #volIcon{display:inline-flex;color:inherit;padding:3px;border-radius:7px}#volIcon:hover{color:var(--ink);background:var(--btn)}
@@ -858,7 +854,7 @@ select option{background:var(--panel);color:var(--ink)}
     <button class="chip" id="cZip" style="display:none" title="Файлы в архиве"><span id="zipTxt"></span> ▾</button>
     <span id="fname"><span id="brandName">Spectra Lumen ZX</span><button id="bUpdate" class="updBtn" style="display:none" title="Нажмите, чтобы обновить без перезапуска">Update</button><span id="verTxt"> · ver __APP_VER__</span></span>
     <button class="chip" id="cCpu" title="Частота процессора"><span id="cpuTxt">ЦП</span></button>
-    <button class="chip" id="cFps" title="Frame Mesh — смешивание кадров"><span id="fpsTxt">Mesh</span><svg class="fmOff" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M5.5 5.5l13 13"/></svg></button>
+    <button class="chip" id="cFps" title="Frame Mesh — смешивание кадров"><span id="fpsTxt">Mesh: 0</span></button>
     <button class="chip" id="cFil" title="Фильтр картинки — щёлкните, чтобы сменить"><span id="filTxt">фильтр</span></button>
     <button class="chip" id="cPad" title="Тип управления — щёлкните, чтобы сменить"><i></i><span id="padTxt">управление</span></button>
     <span id="volBox" title="Громкость"><button id="volIcon" title="Выключить / включить звук"><svg viewBox="0 0 24 24"><path d="M4 10v4h4l5 4V6L8 10z"/><path class="wave" d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/><path class="cut" d="M3 3l18 18"/></svg></button><input type="range" id="vol" min="0" max="100" value="70"></span>
