@@ -167,6 +167,13 @@ button.chip:hover{color:var(--ink);box-shadow:inset 0 0 0 1px var(--line2)}
 @media (max-width:860px){#title.gameTitle{flex:0 1 110px}}
 #fname{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--ink2);font-size:12.5px;font-weight:600;text-align:center;display:flex;align-items:center;justify-content:center;gap:2px}
 #fname.hasUpd #brandName{display:none}
+.updChk{width:22px;height:22px;margin-right:4px;border-radius:7px;flex:none;display:inline-flex;align-items:center;justify-content:center;
+  color:var(--ink2);background:var(--btn);box-shadow:inset 0 0 0 1px var(--line);transition:.12s}
+.updChk:hover:not(:disabled){color:var(--ink);background:var(--btnH);box-shadow:inset 0 0 0 1px var(--line2)}
+.updChk:disabled{opacity:.72;cursor:wait}
+.updChk svg{width:13px;height:13px;stroke-width:2}
+.updChk.spin svg{animation:updSpin .8s linear infinite}
+@keyframes updSpin{to{transform:rotate(360deg)}}
 .updBtn{display:inline-flex;align-items:center;justify-content:center;gap:5px;height:23px;padding:0 11px;margin-right:4px;border-radius:12px;
   font-size:12px;font-weight:800;letter-spacing:.3px;color:#fff;
   background:linear-gradient(135deg,#ff9800,#ff4d4f);
@@ -236,7 +243,7 @@ input[type=range]::-moz-range-thumb{width:14px;height:14px;border:0;border-radiu
 [data-collage] .pill kbd{background:rgba(255,255,255,.18);color:#fff}
 [data-collage] header .title{padding:3px 12px;border-radius:10px;color:#fff;background:rgba(8,10,24,.6);backdrop-filter:blur(7px)}
 [data-collage] footer{background:rgba(8,10,24,.6);backdrop-filter:blur(8px)}
-[data-collage] footer .chip,[data-collage] footer .st{color:#fff}
+[data-collage] footer .chip,[data-collage] footer .st,[data-collage] .updChk{color:#fff}
 [data-collage] #ctlHint kbd{background:rgba(255,255,255,.2);color:#fff;box-shadow:inset 0 0 0 1px rgba(255,255,255,.35)}
 [data-collage] #ctlHint .rl{color:#ffd77a}
 
@@ -899,7 +906,7 @@ select option{background:var(--panel);color:var(--ink)}
     <span class="chip" id="cModel" title="Какое ядро сейчас загружено"><i></i><span>выключен</span></span>
     <button class="chip" id="cZip" style="display:none" title="Файлы в архиве"><span id="zipTxt"></span> ▾</button>
     <span id="title" class="gameTitle"></span>
-    <span id="fname"><span id="brandName">Spectra Lumen ZX</span><button id="bUpdate" class="updBtn" style="display:none" title="Нажмите, чтобы обновить без перезапуска">Update</button><span id="verTxt"> · ver __APP_VER__</span></span>
+    <span id="fname"><button id="bCheckUpd" class="updChk" title="Проверить обновления"><svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.35-5.66"/><path d="M20 4v5h-5"/></svg></button><span id="brandName">Spectra Lumen ZX</span><button id="bUpdate" class="updBtn" style="display:none" title="Нажмите, чтобы обновить без перезапуска">Update</button><span id="verTxt"> · ver __APP_VER__</span></span>
     <button class="chip" id="cCpu" title="Частота процессора"><span id="cpuTxt">ЦП</span></button>
     <button class="chip" id="cFps" title="Frame Mesh — смешивание кадров"><span id="fpsTxt">Mesh: 0</span></button>
     <button class="chip" id="cFil" title="Фильтр картинки — щёлкните, чтобы сменить"><span id="filTxt">фильтр</span></button>

@@ -1730,7 +1730,7 @@
   $('#assocNo').onclick = () => { cfg.assocAsked = true; save(); assocOffer(); };
 
   // ---------- автообновление без перезапуска ----------
-  let updApi = null, updInfo = null, updBusy = false, updChecking = false, updMsg = '', updMsgKind = '', liveFeedbackUrl = (BUILD_META && BUILD_META.feedbackUrl) || '';
+  let updApi = null, updInfo = null, updBusy = false, updChecking = false, updManual = false, updMsg = '', updMsgKind = '', liveFeedbackUrl = (BUILD_META && BUILD_META.feedbackUrl) || '';
   function refreshUpdUi() {
     renderUpdBadge();
     if (sheetOpen() && sheetKind === 'set') renderSheet();
@@ -1749,7 +1749,11 @@
     return false;
   }
   function renderUpdBadge() {
-    const fn = $('#fname'), btn = $('#bUpdate');
+    const fn = $('#fname'), btn = $('#bUpdate'), chk = $('#bCheckUpd');
+    if (chk) {
+      chk.classList.toggle('spin', updChecking);
+      chk.disabled = updChecking || updBusy;
+    }
     if (!fn || !btn) return;
     const has = !!(updInfo && updInfo.has_update);
     fn.classList.toggle('hasUpd', has);
@@ -1764,20 +1768,28 @@
     }
   }
   function checkForUpdate(manual) {
-    if (updBusy || updChecking) return;
+    if (updBusy) return;
+    if (updChecking) {
+      if (manual) { updManual = true; updMsg = 'Проверяю обновления…'; updMsgKind = ''; refreshUpdUi(); }
+      return;
+    }
     updChecking = true;
+    updManual = !!manual;
     const updPanelOpen = () => (sheetOpen() && sheetKind === 'set') || advOpen();
-    if (manual) { updMsg = 'Проверяю обновления…'; updMsgKind = ''; refreshUpdUi(); }
+    if (manual) { updMsg = 'Проверяю обновления…'; updMsgKind = ''; }
+    refreshUpdUi();
     const onFail = msg => {
-      updChecking = false;
-      if (manual) { updMsg = msg; updMsgKind = 'err'; if (!updPanelOpen()) toast(msg, true); }
+      const show = updManual;
+      updChecking = false; updManual = false;
+      if (show) { updMsg = msg; updMsgKind = 'err'; if (!updPanelOpen()) toast(msg, true); }
       refreshUpdUi();
     };
     const onRes = r => {
-      updChecking = false;
+      const show = updManual;
+      updChecking = false; updManual = false;
       if (!r || !r.ok) {
         const msg = (r && r.text) || 'Не удалось проверить обновления';
-        if (manual) { updMsg = msg; updMsgKind = 'err'; if (!updPanelOpen()) toast(msg, true); }
+        if (show) { updMsg = msg; updMsgKind = 'err'; if (!updPanelOpen()) toast(msg, true); }
         refreshUpdUi();
         return;
       }
@@ -1786,9 +1798,9 @@
       if (r.has_update) {
         updMsg = 'Доступна версия ' + r.latest;
         updMsgKind = 'ok';
-        if (manual && !updPanelOpen()) toast('Найдена новая версия ' + r.latest + ' — нажмите Update внизу');
+        if (show && !updPanelOpen()) toast('Найдена новая версия ' + r.latest + ' — нажмите Update внизу');
       } else {
-        if (manual) {
+        if (show) {
           updMsg = 'Обновлений нет (версия ' + APP_VER + ')';
           updMsgKind = 'none';
           if (!updPanelOpen()) toast(updMsg);
@@ -1846,6 +1858,7 @@
     });
   }
   if ($('#bUpdate')) $('#bUpdate').onclick = doApplyUpdate;
+  if ($('#bCheckUpd')) $('#bCheckUpd').onclick = () => checkForUpdate(true);
 
   // ---------- обратная связь (баг-репорт / пожелание) ----------
   let fbKind = 'bug', fbSending = false;

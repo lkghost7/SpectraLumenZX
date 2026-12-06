@@ -1,12 +1,12 @@
 {
-  "version": "0.80",
+  "version": "0.81",
   "min_exe": "0.79",
-  "bundle_url": "https://raw.githubusercontent.com/lkghost7/SpectraLumenZX/v0.80/updates/bundle.json.gz",
+  "bundle_url": "https://raw.githubusercontent.com/lkghost7/SpectraLumenZX/v0.81/updates/bundle.json.gz",
   "bundle_fallback_url": "https://raw.githubusercontent.com/lkghost7/SpectraLumenZX/main/updates/bundle.json.gz",
-  "sha256": "216774780beeec9a7522f5be20a60c88742de3c6d30bbb664850b4bf4f859d69",
-  "size": 367758,
-  "notes": "В Настройках добавлен блок «Обновления»: переключатель «Автообновление» и кнопка «Проверить обновления» со статусом проверки",
+  "sha256": "77c3e734aae2cd934a36fd3c2d06b6d187e8dd5defe3fab113f8fb132792e673",
+  "size": 368021,
+  "notes": "Добавлена постоянная кнопка проверки обновлений слева от названия в нижней панели",
   "feedback_url": "https://slzx-feedback.lkghost7.workers.dev",
   "exe_url": "https://github.com/lkghost7/SpectraLumenZX/releases/latest/download/SpectraLumenZX.exe",
-  "updated_at": "2026-12-06T10:20:00Z"
+  "updated_at": "2026-12-06T10:24:20Z"
 }
