@@ -23,6 +23,63 @@ Open-source, free **ZX Spectrum 48K / 128K / Pentagon 128 (TR-DOS)** emulator wi
 
 ---
 
+## Screenshots
+
+<table>
+  <tr>
+    <td align="center" width="50%">
+      <img src="docs/screenshots/theme-art-keys.jpg" alt="Start Screen & Themes" /><br/>
+      <sub><b>Start Screen · Illustrated Theme &amp; Quick Key Remapping</b></sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="docs/screenshots/plus-mode.jpg" alt="Spectra Lumen Plus" /><br/>
+      <sub><b>Spectra Lumen Plus · Enhanced 60–240 Hz Versions</b></sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center">
+      <img src="docs/screenshots/catalog-tiles.jpg" alt="Built-in Game Catalog" /><br/>
+      <sub><b>Built-in Game Catalog · Cover Art Grid</b></sub>
+    </td>
+    <td align="center">
+      <img src="docs/screenshots/catalog-all.jpg" alt="All Releases Archive" /><br/>
+      <sub><b>All Releases View · 16,700+ Titles Table</b></sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center">
+      <img src="docs/screenshots/netplay-games.jpg" alt="2-Player Online Netplay" /><br/>
+      <sub><b>2-Player Online Netplay · WebRTC Direct / Relay</b></sub>
+    </td>
+    <td align="center">
+      <img src="docs/screenshots/netplay-room.jpg" alt="Netplay Room & Chat" /><br/>
+      <sub><b>Netplay Room · Synced CPU Clock, Chat &amp; Infinite Lives</b></sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center">
+      <img src="docs/screenshots/filters-light.jpg" alt="Video Filters & Light Theme" /><br/>
+      <sub><b>Custom Video Filters &amp; Light Theme</b></sub>
+    </td>
+    <td align="center">
+      <img src="docs/screenshots/start-blue-toolbar.jpg" alt="Dark Theme & Toolbar Customization" /><br/>
+      <sub><b>Dark Neon Theme &amp; Customizable Toolbar</b></sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center">
+      <img src="docs/screenshots/controls-gamepad.jpg" alt="Controls & Gamepad Setup" /><br/>
+      <sub><b>Controls, Gamepad &amp; Hotkey Configuration</b></sub>
+    </td>
+    <td align="center">
+      <img src="docs/screenshots/start-warm.jpg" alt="Warm Theme Start Screen" /><br/>
+      <sub><b>Warm Theme Start Screen</b></sub>
+    </td>
+  </tr>
+</table>
+
+---
+
 ## Key Features
 
 ### Spectra Lumen Plus (`Ctrl+A`)
@@ -83,7 +140,7 @@ Drag and drop any file into the window (or press `Ctrl+O` / Right-Click → *Ope
 
 ## Controls & Hotkeys
 
-- **Input Presets:** Click the bottom-right input indicator to cycle `Kempston`, `Sinclair 1`, `Sinclair 2`, `Cursor`, and `QAOP + Space` (applies to gamepad when connected, otherwise keyboard).
+- **Input Presets:** Click the bottom-right input indicator to cycle `Kempston`, `Sinclair 1`, `Sinclair 2`, `Cursor`, and `QAOP + Space` (applies to gamepad when connected, otherwise keyboard), or toggle **Kempston Mouse** (also auto-detects when any game polls Kempston Mouse ports `0xFADF / 0xFBDF / 0xFFDF`).
 - **Default Keyboard:** Arrow keys or `W A S D` for movement, `Left / Right Ctrl` for fire (`Left Shift` = Caps Shift, `Right Shift` = Symbol Shift).
 - **Remapping:** Click any key on the start screen to rebind (right-click to reset), or open **Controls (`F8`)** for full keyboard and gamepad configuration.
 
