@@ -1,12 +1,12 @@
 {
-  "version": "0.96",
+  "version": "0.97",
   "min_exe": "0.93",
-  "bundle_url": "https://raw.githubusercontent.com/lkghost7/SpectraLumenZX/v0.96/updates/bundle.json.gz",
+  "bundle_url": "https://raw.githubusercontent.com/lkghost7/SpectraLumenZX/v0.97/updates/bundle.json.gz",
   "bundle_fallback_url": "https://raw.githubusercontent.com/lkghost7/SpectraLumenZX/main/updates/bundle.json.gz",
-  "sha256": "6220296be0eeb5786d252ba5c23b4f10f669a91a1f6cac3b5de6d863eec397fe",
-  "size": 430042,
-  "notes": "Убран лишний скроллбар между списком игр и общим чатом в окне «Игра по сети»",
+  "sha256": "d16a5501fa635376bcfa7e081bfbb5a4c2a1faf3c787cb08d54ca9685c2c2840",
+  "size": 431249,
+  "notes": "WebRTC: исправлен автопереход гостя, Epic как первичный сигналинг (Photon запасной), EOS для игры на троих (Grand Prix 2), убран Steam, Photon 4-й",
   "feedback_url": "https://slzx-feedback.lkghost7.workers.dev",
   "exe_url": "https://github.com/lkghost7/SpectraLumenZX/releases/latest/download/SpectraLumenZX.exe",
-  "updated_at": "2026-12-06T19:30:03Z"
+  "updated_at": "2026-12-06T20:20:30Z"
 }
