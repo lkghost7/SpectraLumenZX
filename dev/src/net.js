@@ -18,16 +18,16 @@
   // epic — комнаты и P2P/ретранслятор Epic Online Services (в т.ч. игра на троих);
   // ip — свой сервер у хоста, гость вводит адрес; photon — всё через европейский сервер Photon.
   const MODES = [
-    { k: 'epic', t: 'Epic', s: 'P2P / ретранслятор', n: 'Прямая связь, а при проблемах — запасной сервер Epic. Аккаунт не нужен.' },
     { k: 'rtc', t: 'WebRTC', s: 'напрямую', n: 'Прямое соединение между игроками (знакомство через Epic, запас — Photon). Минимальный пинг.' },
+    { k: 'epic', t: 'Epic', s: 'P2P / ретранслятор', n: 'Прямая связь, а при проблемах — запасной сервер Epic. Аккаунт не нужен.' },
     { k: 'ip', t: 'По IP', s: 'свой сервер', n: 'Подключение по IP-адресу хоста. Нужны «белый» IP и открытый порт.' },
     { k: 'photon', t: 'Photon', s: 'через сервер', n: 'Всё идёт через европейский сервер. Запасной вариант, если напрямую и через Epic не выходит.' }
   ];
   const IP_PORT = 47800;
   const lsGet = (k, d) => { try { return localStorage.getItem(k) || d; } catch (e) { return d; } };
   const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch (e) { } };
-  if (!lsGet('zx.netmode_def', '')) { lsSet('zx.netmode_def', 'epic1'); lsSet('zx.netmode', 'epic'); }
-  let netMode = lsGet('zx.netmode', 'epic'); if (!MODES.some(m => m.k === netMode && !m.off)) netMode = 'epic';
+  if (lsGet('zx.netmode_def', '') !== 'rtc1') { lsSet('zx.netmode_def', 'rtc1'); lsSet('zx.netmode', 'rtc'); }
+  let netMode = lsGet('zx.netmode', 'rtc'); if (!MODES.some(m => m.k === netMode && !m.off)) netMode = 'rtc';
   let ipRole = '', ipAddr = lsGet('zx.netip', ''), ipInfo = null, ipPoll = 0, modeMenu = null;
   let eosPort = 0, eosProm = null, eosErr = '', eosInfo = null, eosFailed = false;
   let peekC = null, peekKind = '', peekRooms = [];
