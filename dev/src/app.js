@@ -316,7 +316,7 @@
     }
     hideMenus();
     if (netLock() && e.ctrlKey && (e.code === 'KeyO' || e.code === 'KeyL' || e.code === 'KeyN' || e.code === 'KeyA')) { e.preventDefault(); if (!e.repeat) toast('В сетевой игре это выключено'); return; }
-    if (e.ctrlKey && e.code === 'KeyO') { e.preventDefault(); pickFile(false); return; }
+    if (e.ctrlKey && e.code === 'KeyO') { e.preventDefault(); pickFile(e.shiftKey && powered); return; }
     if (e.ctrlKey && e.code === 'KeyL') { e.preventDefault(); if (window.ZXCat) ZXCat.open(); return; }
     if (e.ctrlKey && e.code === 'KeyA' && e.target.tagName !== 'INPUT' && e.target.tagName !== 'TEXTAREA') { e.preventDefault(); plusWin(true); return; }
     if (e.ctrlKey && e.code === 'KeyN') { e.preventDefault(); if (window.ZXNet) ZXNet.open(); return; }
@@ -1045,10 +1045,13 @@
     plusBox.classList.toggle('on', !!on);
   }
   $('#bPlus').onclick = () => plusWin(!plusWinOpen());
-  function insertMedia(name, fmt, data) {
-    if (isTape(fmt)) { tape.load(tapeEntries(fmt, data)); tape.auto = true; toast('Лента сменена: ' + name); }
-    else if (DISKS.includes(fmt)) { zx.insertDisk(makeDisk(fmt, new Uint8Array(data))); toast('Диск сменён: ' + name); }
+  const isSwappableExt = ext => DISKS.includes(/^[$!]/.test(ext) ? 'hobeta' : ext) || isTape(ext);
+  function insertMedia(name, fmt, data, disk) {
+    const nice = name.replace(/^.*[\\/]/, '');
+    if (isTape(fmt)) { tape.load(tapeEntries(fmt, data)); tape.auto = true; toast('Лента вставлена (без сброса): ' + nice); }
+    else if (DISKS.includes(fmt)) { zx.insertDisk(disk || makeDisk(fmt, new Uint8Array(data))); toast('Диск вставлен (без сброса): ' + nice); }
     else throw new Error('без сброса можно сменить только ленту или диск');
+    $('#title').textContent = nice; $('#title').title = nice;
     coreChip();
   }
   const WHY = { dsk: 'диски +3 (.dsk) пока не поддерживаются', rar: 'архивы RAR и 7z не поддерживаются — распакуйте или упакуйте в ZIP', otherdisk: 'этот формат диска пока не поддерживается' };
@@ -1075,16 +1078,42 @@
     try {
       const x = arc.list[i], data = x.e.read(), fmt = detectFormat(data, x.e.name);
       if (!fmt || !PLAYABLE.includes(fmt)) throw new Error(WHY[fmt] || 'не удалось определить формат «' + x.e.name + '»');
-      if (insert && powered) return insertMedia(x.e.name, fmt, data);
-      arc.cur = i; startGame(x.e.name, fmt, data); showZip();
+      if (insert && powered) {
+        if (arc === archive && DISKS.includes(fmt) && zx.beta && zx.beta.disk && arc.cur != null && arc.list[arc.cur]) arc.list[arc.cur].disk = zx.beta.disk;
+        const reused = arc === archive && DISKS.includes(fmt) ? x.disk : null;
+        insertMedia(x.e.name, fmt, data, reused);
+        if (arc === archive) {
+          if (DISKS.includes(fmt) && zx.beta) x.disk = zx.beta.disk;
+          arc.cur = i; showZip();
+        }
+        return;
+      }
+      if (arc === archive) for (const it of arc.list) delete it.disk;
+      arc.cur = i; startGame(x.e.name, fmt, data);
+      if (current && arc === archive) current.arcIdx = i;
+      showZip();
     } catch (err) { toast('Не запустилось: ' + err.message, true); console.error(err); }
   }
   function showZip() {
     const c = $('#cZip');
     if (!archive || archive.list.length < 2) { c.style.display = 'none'; return; }
     c.style.display = ''; $('#zipTxt').textContent = 'файлов в архиве: ' + archive.list.length;
-    const m = $('#mZip'); m.innerHTML = '<div class="cap">Запустить · Shift+щелчок — вставить без сброса</div>';
-    archive.list.forEach((x, i) => { const b = el('button', 'it' + (i === archive.cur ? ' on' : ''), x.e.name.replace(/^.*[\\/]/, '')); b.onclick = ev => { hideMenus(); openEntry(i, ev.shiftKey); }; m.appendChild(b); });
+    const hasSwap = powered && archive.list.some(x => isSwappableExt(x.ext));
+    const m = $('#mZip');
+    m.innerHTML = '<div class="cap">' + (hasSwap ? 'Щелчок — вставить без сброса · ↻ — запустить со сбросом' : 'Запустить файл из архива') + '</div>';
+    archive.list.forEach((x, i) => {
+      const swap = powered && isSwappableExt(x.ext);
+      const label = x.e.name.replace(/^.*[\\/]/, '');
+      const b = el('button', 'it' + (i === archive.cur ? ' on' : ''), label);
+      b.onclick = ev => { hideMenus(); openEntry(i, swap ? !ev.shiftKey : false); };
+      if (!swap) { m.appendChild(b); return; }
+      const row = el('div', 'zrow');
+      row.appendChild(b);
+      const r = el('button', 'zboot'); r.title = 'Запустить со сбросом'; r.innerHTML = svg(IC.reset);
+      r.onclick = ev => { ev.stopPropagation(); hideMenus(); openEntry(i, false); };
+      row.appendChild(r);
+      m.appendChild(row);
+    });
   }
   // В сетевой игре перезапуск и сброс обрывают её: выходим на стартовый экран с надписью.
   function netCut() {
@@ -1100,7 +1129,12 @@
     if (netCut()) return;
     if (loadedSnap && current && isTape(current.fmt)) { zx.loadState(loadedSnap.zx); tape.setState(loadedSnap.tape); tapeMode(); afterRestart(); return; }
     if (current && current.plus) startPlus(current.plus, current.plusMode);
-    else if (current) startGame(current.name, current.fmt, current.data); else if (powered) startBasic();
+    else if (current) {
+      const idx = current.arcIdx;
+      if (archive && idx !== undefined) { for (const it of archive.list) delete it.disk; archive.cur = idx; }
+      startGame(current.name, current.fmt, current.data);
+      if (current && idx !== undefined) { current.arcIdx = idx; showZip(); }
+    } else if (powered) startBasic();
   }
   function afterRestart() { audioFlush(); held.clear(); padSig = '?'; refresh(); hist.length = 0; quick = null; if (smoother) smoother.reset(); setSrc(zx.fb); dirty = true; coreChip(); }
   function clearGame() { plusOff(); current = null; loadedSnap = null; archive = null; showZip(); tape.eject(); quick = null; coreNote = ''; $('#title').textContent = ''; $('#title').title = ''; document.title = APP; }
@@ -1262,9 +1296,10 @@
     hideMenus(); const m = $('#mCtx'); m.innerHTML = '';
     const it = (icon, label, key, fn, on, dis) => { const b = el('button', 'it' + (on ? ' on' : '')); b.innerHTML = svg(icon); b.appendChild(el('span', '', label)); if (key) b.appendChild(el('u', '', key)); if (dis) { b.style.opacity = .4; b.disabled = true; } b.onclick = () => { hideMenus(); fn(); }; m.appendChild(b); };
     const hr = () => m.appendChild(el('hr'));
-    it(IC.open, 'Открыть файл…', 'Ctrl+O', () => pickFile(false));
-    it('M4 5h6v6H4zM14 5h6v6h-6zM4 13h6v6H4zM14 13h6v6h-6z', 'Каталог игр', 'Ctrl+L', () => { if (window.ZXCat) ZXCat.open(); });
     const inNet = !!(window.ZXNet && ZXNet.inRoom()), net = !!(window.ZXNet && ZXNet.active());
+    it(IC.open, 'Открыть файл…', 'Ctrl+O', () => pickFile(false));
+    it('M12 4a8 8 0 1 0 0 16a8 8 0 0 0 0-16zM12 9.5a2.5 2.5 0 1 0 0 5a2.5 2.5 0 0 0 0-5z', 'Вставить диск / ленту…', 'Ctrl+Shift+O', () => pickFile(true), false, !powered || net);
+    it('M4 5h6v6H4zM14 5h6v6h-6zM4 13h6v6H4zM14 13h6v6h-6z', 'Каталог игр', 'Ctrl+L', () => { if (window.ZXCat) ZXCat.open(); });
     it('M5 12a7 7 0 0114 0M8 12a4 4 0 018 0M12 16v3M7 19h10', 'Игра по сети', 'Ctrl+N', () => { if (window.ZXNet) ZXNet.open(); });
     it('M12 3.5l2.3 5.4 5.7.6-4.3 3.9 1.3 5.7L12 16.2 7 19.1l1.3-5.7L4 9.5l5.7-.6z', 'Улучшенные версии', 'Ctrl+A', () => plusWin(true));
     if (inNet) it('M14 4h5v16h-5M10 8l-4 4 4 4M6 12h10', 'Прервать сетевую игру', '', () => ZXNet.askStop(), true);

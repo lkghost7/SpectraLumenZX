@@ -1,12 +1,12 @@
 {
-  "version": "0.83",
+  "version": "0.84",
   "min_exe": "0.79",
-  "bundle_url": "https://raw.githubusercontent.com/lkghost7/SpectraLumenZX/v0.83/updates/bundle.json.gz",
+  "bundle_url": "https://raw.githubusercontent.com/lkghost7/SpectraLumenZX/v0.84/updates/bundle.json.gz",
   "bundle_fallback_url": "https://raw.githubusercontent.com/lkghost7/SpectraLumenZX/main/updates/bundle.json.gz",
-  "sha256": "ef20956b46f4c80dbc8000d06fdd58972c85adab95bcc6b0e372fc3945185270",
-  "size": 418518,
-  "notes": "Чёрный Ворон: исправлены ЛКМ/ПКМ Kempston Mouse; Lode Runner 128K Plus: исправлена остановка 128K AY-музыки и убраны скачки/телепорты кадров",
+  "sha256": "f2a3cd5f02f5d681464ae54e6ba6065daaba399d7bcb98de8e1376ad2dee3075",
+  "size": 419262,
+  "notes": "Переключение дисков и лент без сброса памяти, пункт «Вставить диск / ленту…» (Ctrl+Shift+O), обновлён README на английском",
   "feedback_url": "https://slzx-feedback.lkghost7.workers.dev",
   "exe_url": "https://github.com/lkghost7/SpectraLumenZX/releases/latest/download/SpectraLumenZX.exe",
-  "updated_at": "2026-12-06T12:01:00Z"
+  "updated_at": "2026-12-06T12:16:27Z"
 }

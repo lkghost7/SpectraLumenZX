@@ -1,160 +1,131 @@
-# Spectra Lumen ZX — эмулятор ZX Spectrum 48K / 128K / Pentagon 128 с TR-DOS
+# Spectra Lumen ZX
 
-[![Latest Release](https://img.shields.io/github/v/release/lkghost7/SpectraLumenZX?label=%D1%80%D0%B5%D0%BB%D0%B8%D0%B7&color=2f7df6)](https://github.com/lkghost7/SpectraLumenZX/releases/latest)
+[![Latest Release](https://img.shields.io/github/v/release/lkghost7/SpectraLumenZX?label=release&color=2f7df6)](https://github.com/lkghost7/SpectraLumenZX/releases/latest)
 [![License: MIT](https://img.shields.io/badge/license-MIT-3ddc97.svg)](LICENSE)
 [![Platform: Windows](https://img.shields.io/badge/Windows-10%20%2F%2011-0078d4.svg)](https://github.com/lkghost7/SpectraLumenZX/releases/latest)
 
-Открытый бесплатный эмулятор ZX Spectrum с игрой по сети вдвоём, каталогом игр, режимом Plus, сглаживающими фильтрами и автообновлением без перезапуска.
+Open-source, free **ZX Spectrum 48K / 128K / Pentagon 128 (TR-DOS)** emulator with built-in 2-player online netplay, an on-demand game catalog, **Spectra Lumen Plus** enhanced mode, custom smoothing filters, EN / RU / ES interface, and instant hot-updates without restarting.
 
-## Скачать свежий релиз
+---
+
+## Download
 
 <p>
   <a href="https://github.com/lkghost7/SpectraLumenZX/releases/latest/download/SpectraLumenZX.exe">
-    <img src="https://img.shields.io/badge/%E2%AC%87%20%D0%A1%D0%9A%D0%90%D0%A7%D0%90%D0%A2%D0%AC%20SpectraLumenZX.exe-Windows%2010%2F11-2ea043?style=for-the-badge&logo=windows&logoColor=white" height="44" alt="Скачать SpectraLumenZX.exe" />
+    <img src="https://img.shields.io/badge/%E2%AC%87%20DOWNLOAD%20SpectraLumenZX.exe-Windows%2010%2F11-2ea043?style=for-the-badge&logo=windows&logoColor=white" height="44" alt="Download SpectraLumenZX.exe" />
   </a>
 </p>
 
-- **[Страница релиза и список изменений](https://github.com/lkghost7/SpectraLumenZX/releases/latest)**
-- Один файл без установки — Python не нужен, требуется только Windows 10/11.
+- **[Latest Release & Changelog](https://github.com/lkghost7/SpectraLumenZX/releases/latest)**
+- **Single portable `.exe`** — no installation and no Python required on Windows 10 / 11 (uses built-in WebView2).
 
-## Автообновление и обратная связь
+> **Architecture:** The entire emulator is a single self-contained `ZX.html` file (JavaScript core + embedded ROMs). Python is used only as a lightweight native window wrapper.
 
-- **Автообновление без перезапуска:** когда выходит новая версия, в нижней панели вместо названия появляется моргающая плашка **`Update`**. Нажмите на неё — интерфейс и ядро обновятся прямо в открытом окне за секунду.
-- **Баг-репорты и пожелания:** в верхней панели есть значки 🐞 (сообщить об ошибке) и 💡 (отправить пожелание) — сообщения отправляются напрямую разработчику.
+---
 
-Весь эмулятор — один файл **ZX.html** (ядро на JavaScript, ПЗУ внутри). Python здесь только открывает для него окно.
+## Key Features
 
-## Запуск
+### Spectra Lumen Plus (`Ctrl+A`)
+Enhanced mode for classic titles — *Exolon*, *R-Type*, *Nether Earth*, *Black Raven*, and *Lode Runner 128K*:
+- Runs the original Z80 game code with stabilized pacing and smooth frame-interpolated movement (60–240 Hz).
+- Includes Kempston Mouse support where applicable (*Black Raven*) and 2-player modes (local or online).
 
-- **ZX.cmd** — запуск через Python 3 (при первом запуске сам ставит `pywebview`).
-- **build_exe.cmd** — собирает **SpectraLumenZX.exe** со значком из папки `icons`: один файл, Python не нужен, нужен только WebView2 (в Windows 10/11 есть).
-- Можно просто открыть **ZX.html** в Edge / Chrome / Firefox.
-- `run.py --frame` — обычная рамка Windows; `run.py --browser` — сразу Edge/Chrome; `run.py игра.tap` — сразу с игрой.
+### Built-in Game Catalog (`Ctrl+L`)
+Browse games with cover art or switch to the **All Releases** table view (author, year, version, size) covering the full archive.
+- Streams on demand in byte ranges from a single hosted ZIP archive — only the index, thumbnails, and the game you click are downloaded.
+- Cached locally in `data\cat` for instant offline access.
 
-## Форматы
+### 2-Player Online Netplay (`Ctrl+N`)
+Built-in lobby with game selection, chat, synced CPU clock, automatic input-delay tuning, and optional infinite lives.
+- **WebRTC · Direct (Default):** Photon handles matchmaking, then gameplay runs peer-to-peer with automatic fallback to relay if a direct path is blocked.
+- **Photon · Relay:** Routes traffic through the Photon server.
+- **Direct IP / Self-Hosted:** Host opens a room and shares their IP (`TCP 47800`, automatic UPnP attempt; also works over Radmin VPN / ZeroTier). Self-host a relay on Linux/VPS via `python3 netrelay.py 47800`.
 
-Перетащите файл в окно (или Ctrl+O, или правая кнопка → «Открыть файл»). Формат определяется по содержимому.
+### Instant Hot-Updates & Feedback
+- **Hot-Update:** Check for updates manually via the refresh icon in the footer or *Settings → Updates* (auto-check can be toggled). When an update is available, click the blinking **`Update`** badge in the footer to update both UI and core in ~1 second without restarting.
+- **Feedback & Languages:** Send bug reports or feature requests directly from the top bar, and switch UI language between **EN**, **RU**, and **ES** on the fly.
 
-| Формат | Что это | Как запускается |
-|---|---|---|
-| TAP, TZX, CSW | лента | сам набирает `LOAD ""`; стандартные блоки мгновенно, остальное — настоящий сигнал на ускорении |
-| Z80, SNA, SZX, SP, SLT | снимок памяти | сразу; SLT — с подгрузкой уровней |
-| TRD, SCL, FDI, UDI | диск TR-DOS | Pentagon 128, вход в TR-DOS и запуск `boot`; если `boot` нет — запускается первая программа на диске |
-| $B, $C … (Hobeta) | один файл TR-DOS | кладётся на чистый диск и запускается так же |
-| ROM | ПЗУ 16 или 32 КБ | запускается вместо штатного ПЗУ |
-| SCR | экран | показывает картинку |
-| ZIP | архив | берётся первый подходящий файл; остальные — в списке «файлов в архиве» внизу |
+---
 
-**Сменить ленту или диск без сброса** (вторая сторона, диск B): перетащить файл с зажатым Shift, либо пункт в меню.
+## Running from Source / CLI
 
-Не поддерживаются: диски +3 (.dsk), TD0, архивы RAR / 7z. Записанное игрой на диск живёт до перезапуска — в файл не сохраняется.
+- `ZX.cmd` — launch via Python 3 (auto-installs `pywebview` on first run).
+- `build_exe.cmd` — builds a standalone `SpectraLumenZX.exe` using icons from `icons/`.
+- **Browser mode:** open `ZX.html` directly in Edge, Chrome, or Firefox.
+- **CLI options:**
+  - `run.py game.tap` — open a file directly at startup.
+  - `run.py --frame` — use the standard Windows titlebar/frame.
+  - `run.py --browser` — launch directly in Edge/Chrome.
+  - `run.py --many` — allow multiple instances (single-instance mode is enabled by default).
 
-## Окно
+---
 
-- Правая кнопка мыши — меню: открыть файл, пауза, сохранить / загрузить состояние, перезапуск игры, сброс к стартовому экрану,
-  клавиатура Спектрума, управление, настройки и десять квадратиков тем.
-- Вверху справа — значки (какие показывать, выбирается в настройках), шестерёнка и три маленькие кнопки окна.
-- Внизу слева — какое ядро загружено; справа — фильтр картинки, тип управления (обе надписи нажимаются) и громкость
-  (щелчок по значку выключает и возвращает звук).
+## Supported Formats
 
-## Настройки (шестерёнка)
+Drag and drop any file into the window (or press `Ctrl+O` / Right-Click → *Open file…*). Format is auto-detected from file contents:
 
-- **Модель**: авто, 48K, 128K, Pentagon 128.
-- **Лента**: по умолчанию грузится мгновенно. Галочка «Показывать загрузку» включает настоящую загрузку с полосами и звуком;
-  ползунок скорости: 0 — как на Спектруме, 100 — мгновенно.
-- **Перемотка**: вперёд (F4) и назад (F3), каждая от ×2 до ×8. Назад — примерно на 30 последних секунд.
-- **Картинка** — по надписи «фильтр» справа внизу: без фильтра, билинейный с ползунком силы, Lumen Vision
-  (мягкий, чуть темнее), Scale2x / 3x / 4x, xBR 2x и три своих — Lumen Clear, Soft, Silk.
-- **Значки в верхней панели** — галочками. **Тема** — десять квадратиков.
+| Format | Type | Behavior |
+| :--- | :--- | :--- |
+| `TAP`, `TZX`, `CSW` | Tape | Auto-types `LOAD ""`; instant trap loading for standard blocks, accelerated real signal for custom loaders |
+| `Z80`, `SNA`, `SZX`, `SP`, `SLT` | Snapshot | Instant load (`SLT` supports multi-level data) |
+| `TRD`, `SCL`, `FDI`, `UDI` | TR-DOS Disk | Boots Pentagon 128 into TR-DOS and runs `boot` (or the first BASIC program on disk) |
+| `$B`, `$C`, … (Hobeta) | Single TR-DOS file | Mounted onto a clean virtual disk and auto-run |
+| `ROM` | 16 KB / 32 KB ROM | Replaces the standard system ROM |
+| `SCR` | Screen | Displays the screen image |
+| `ZIP` | Archive | Launches the first playable file; all entries are accessible from the bottom **files in archive** menu |
 
-## Управление
+- **Swap disk or tape without reset (multi-disk games / Side B):**
+  - Inside a ZIP archive: click another disk/tape in **files in archive** to insert it without resetting RAM (use the `↻` button or `Shift+click` to cold-boot from scratch).
+  - Separate files: Right-Click → **Insert disk / tape…** (`Ctrl+Shift+O`), or hold `Shift` while dragging and dropping.
+- **Limitations:** `+3` disks (`.dsk`), `TD0`, and `RAR` / `7z` archives are not supported. Disk writes stay in memory for the current session (preserved across disk swaps until restart).
 
-- Тип управления (Kempston, Sinclair 1, Sinclair 2, Cursor, QAOP + Space) выбирается щелчком по надписи справа внизу:
-  если подключён геймпад — для геймпада, иначе для клавиатуры.
-- Клавиатура по умолчанию для любого типа: стрелки или W A S D — направления, левый и правый Ctrl — действие.
-  Остальные клавиши — клавиатура Спектрума (левый Shift — Caps Shift, правый Shift — Symbol Shift).
-- Клавиши видны на стартовом экране двумя блоками: стрелки + действие и W A S D + действие. Щёлкните по любой,
-  нажмите новую — и выберите, применить её только к текущему типу управления или сразу ко всем. Правая кнопка по
-  клавише — вернуть её по умолчанию (для этого типа или для всех). У каждого типа свой набор клавиш.
-- Одна клавиша делает одно дело: занятую клавишу программа не назначит и скажет, чем она уже занята.
-- Кнопки геймпада и клавиши переназначаются в окне «Управление» (значок геймпада, F1); там же «Сбросить по умолчанию».
-- Все горячие клавиши переназначаются на вкладке «Горячие клавиши».
+---
 
-## Горячие клавиши по умолчанию
+## Controls & Hotkeys
 
-F1 — перезапустить игру · F2 / F3 (держать) — перемотка назад и вперёд · F4 — открыть файл · F5 / F7 — сохранить и загрузить
-состояние · F6 — звук · F8 — управление · F10 — настройки · F11 — полный экран · F12 — сброс к стартовому экрану ·
-Esc — пауза · Tab — клавиатура Спектрума. Всегда: Ctrl+O, Alt+Enter, на геймпаде Select + Start.
-Любую из них можно переназначить на вкладке «Горячие клавиши».
+- **Input Presets:** Click the bottom-right input indicator to cycle `Kempston`, `Sinclair 1`, `Sinclair 2`, `Cursor`, and `QAOP + Space` (applies to gamepad when connected, otherwise keyboard).
+- **Default Keyboard:** Arrow keys or `W A S D` for movement, `Left / Right Ctrl` for fire (`Left Shift` = Caps Shift, `Right Shift` = Symbol Shift).
+- **Remapping:** Click any key on the start screen to rebind (right-click to reset), or open **Controls (`F8`)** for full keyboard and gamepad configuration.
 
-## Процессор и FPS (надписи справа внизу)
+### Default Hotkeys *(all customizable)*
+- `F1` — Restart game *(instant from memory when tape fast-load is active)*
+- `F2` / `F3` *(hold)* — Rewind (~30 s buffer) / Fast-forward (`×2`–`×8`)
+- `F4` / `Ctrl+O` — Open file
+- `Ctrl+Shift+O` — Insert disk / tape without reset
+- `F5` / `F7` — Quick save / Quick load state
+- `F6` — Mute / Unmute audio
+- `F8` — Controls & Gamepad setup
+- `F10` — Settings
+- `F11` / `Alt+Enter` — Fullscreen
+- `F12` — Reset to start screen
+- `Esc` — Pause
+- `Tab` — On-screen ZX Spectrum keyboard
+- `Ctrl+L` — Game catalog
+- `Ctrl+A` — Spectra Lumen Plus
+- `Ctrl+N` — Online Netplay
 
-- **ЦП** — частота Z80 от ×1 до ×2 шагами по 0.05, то есть от 3.5 до 7 МГц. Игра идёт быстрее, картинка и звук остаются ровными.
-  Многие игры от разгона ломаются — тогда верните 3.5 МГц.
-- **FPS** — смешивание кадров: выключено или сила от 5 до 100 %. Кадры Спектрума смешиваются между собой,
-  движение идёт плавнее, за объектами остаётся шлейф; чем больше процент, тем длиннее шлейф. Заметно только на
-  мониторе быстрее 50 Гц. С тяжёлыми фильтрами (Scale3x/4x, xBR, Lumen Clear/Soft/Silk) не работает — вместе не успевают.
+---
 
-## Одна копия программы
+## Video, CPU & Customization
 
-Программа работает в одном окне. Двойной щелчок по файлу в проводнике, когда окно уже открыто, не создаёт вторую копию:
-файл открывается в этом же окне, и окно выходит на передний план. Если вторая копия всё-таки нужна — `run.py --many`.
+- **Filters:** None, Bilinear (adjustable), Lumen Vision, `Scale2x / 3x / 4x`, `xBR 2x`, plus custom shaders **Lumen Clear**, **Soft**, and **Silk**.
+- **CPU Overclocking:** Z80 clock from `3.5 MHz` (`×1`) to `7.0 MHz` (`×2`) in `0.05` steps (automatically resets to `3.5 MHz` when starting a new game).
+- **Frame Blending (Mesh / FPS):** Smooths motion on `>50 Hz` displays (disabled automatically with heavy filters).
+- **Themes & Toolbar:** 10 built-in themes in the right-click menu. Right-click the top bar to toggle icons, add up to 5 spacers, reorder via drag-and-drop, and lock the layout.
+- **File Associations (Windows):** One-click setup in *Settings → Files* (per-user HKCU, no admin rights needed; `.zip` and `.rom` are left untouched).
 
-## Файлы: двойной щелчок
+---
 
-В настройках, раздел «Файлы» — кнопка «Связать файлы с программой» (то же предлагается на стартовом экране при первом
-запуске). После этого tap, tzx, csw, z80, sna, szx, slt, sp, trd, scl, fdi, udi и scr открываются двойным щелчком в
-Spectra Lumen ZX. Кнопка «Убрать связь» возвращает всё назад.
+## Repository Structure
 
-Записи делаются только для текущего пользователя (HKCU), права администратора не нужны. Zip и rom не трогаются: это
-общие форматы, их занимают другие программы. Если какой-то формат уже закреплён за другим эмулятором, Windows оставит
-его — тогда щёлкните по файлу правой кнопкой, «Открыть с помощью» → «Выбрать другое приложение».
+- `dev/` — Source code (`src`), ROMs (`rom`), tests, and build tooling (`python dev/build.py` compiles `ZX.html` and the hot-update bundle).
+- `netplay/` — Original `ZxNetplay` (C#) networking core kept unmodified for reference.
+- TR-DOS `5.13f` ROM is sourced from the open-source `UnrealSpeccyP` repository.
 
-Работает в окне программы (ZX.cmd или собранный exe). Если открыть ZX.html прямо в браузере, раздела «Файлы» не будет.
+---
 
-## Мелочи
+## License, Code Signing & Privacy
 
-- Щелчок правой кнопкой по панели — меню панели: любой значок включается и выключается галочкой; там же разделители
-  (до пяти) и «Закрепить панель»: пока панель не закреплена, разделители видны рамками, после закрепления остаётся пустое место. Разделители и значки перетаскиваются мышью одинаково; шестерёнка всегда последняя.
-- Сверху слева — название запущенной игры, снизу по центру — название и версия программы.
-- При запуске новой игры частота процессора всегда возвращается к 3.5 МГц, чтобы забытый разгон не мешал загрузке.
-- Если лента грузится мгновенно, перезапуск игры (F1) происходит из памяти, без повторной загрузки.
-- Двойной щелчок по заголовку разворачивает окно; если окно уже во весь экран — возвращает к размеру при запуске.
-
-## Папки
-
-- `netplay/` — сетевое ядро из ZxNetplay (C#) без изменений, к эмулятору не подключено.
-- `dev/` — исходники (`src`), ПЗУ (`rom`), тесты. Сборка ZX.html: `python dev/build.py`.
-  ПЗУ TR-DOS 5.13f взято из открытого репозитория UnrealSpeccyP.
-
-## Каталог игр
-
-Кнопка слева в заголовке окна. Игры берутся из одного ZIP, выложенного в интернете
-(GitHub, релиз `v1`), и качаются по кускам: оглавление архива, иконки раздела одним
-куском, сама игра — только когда вы на неё щёлкнули. Всё скачанное остаётся в кэше
-`data\cat` и больше не загружается.
-
-Сейчас заполнен раздел «Переводы» (1176 игр). Остальные разделы видны, но пустые:
-как только в архиве появятся файлы в папке `GamesZX\<Раздел>\`, раздел оживёт сам,
-менять программу не нужно.
-
-Адрес архива задан в `catalog.py`, строка `URL`.
-
-## Игра по сети вдвоём
-
-Ctrl+N или кнопка «Игра по сети». Вверху окна справа — **способ связи**:
-
-- **WebRTC · напрямую** (по умолчанию) — сервер Photon только знакомит игроков, дальше игра идёт напрямую между компьютерами.
-  Если прямой путь не нашёлся — всё идёт через сервер, игра не прерывается. В значке на экране видно «напрямую» или «через сервер».
-- **Photon · через сервер** — всё через сервер Photon, как раньше.
-- **По IP** — хост жмёт «Я хост — открыть игру» и сообщает другу адрес (кнопка «Скопировать»), друг жмёт «Ввести IP-адрес».
-  Хосту нужен «белый» IP и открытый порт TCP 47800: программа пробует открыть его на роутере сама (UPnP), иначе — вручную
-  в настройках роутера. Windows при первом запуске спросит про брандмауэр — разрешить. Проверка: друг открывает в браузере
-  `http://IP:47800` — должна появиться строка «сервер работает». Подойдёт и Radmin VPN / ZeroTier: тогда адрес из той сети.
-- Свой сервер на Linux/VPS: `python3 netrelay.py 47800`, оба подключаются к нему через «Ввести IP-адрес».
-
-## Лицензия / Code Signing & Privacy
-
-- Проект распространяется с открытым исходным кодом под лицензией **[MIT](LICENSE)**.
-- **[Privacy Policy](PRIVACY.md)**
-- **Code Signing Policy:** Free code signing provided by [SignPath.io](https://signpath.io/), certificate by [SignPath Foundation](https://signpath.org/). This program will not transfer any information to other networked systems unless specifically requested by the user (netplay, catalog download, optional feedback submission, or update check).
+- **License:** Open-source under the **[MIT License](LICENSE)**.
+- **Code Signing Policy:** Free code signing provided by [SignPath.io](https://signpath.io/), certificate by [SignPath Foundation](https://signpath.org/).
+- **Privacy:** See **[PRIVACY.md](PRIVACY.md)**. This program does not transmit data to external servers unless explicitly initiated by the user (online netplay, catalog downloads, optional feedback submission, or update checks).
