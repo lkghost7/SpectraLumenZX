@@ -65,9 +65,11 @@
     try { ZXApp.save(); } catch (e) { }
     applyMode();
   }
-  function applyMode() {
+  function applyGridMode(fade) {
+    if (grid) grid.className = (allRel ? 'catGrid allTable' : ('catGrid ' + mode())) + (fade ? ' catFade' : '');
+  }
+  function applyControls() {
     const m = mode();
-    if (grid) { grid.className = allRel ? 'catGrid allTable' : ('catGrid ' + m); }
     if (modeBtn) {
       modeBtn.innerHTML = '<svg viewBox="0 0 24 24"><path d="' + MODE_IC[m] + '"/></svg>';
       modeBtn.disabled = allRel;
@@ -81,6 +83,10 @@
     }
     cards.forEach(c => c.classList.remove('open'));
     hidePeek();
+  }
+  function applyMode() {
+    applyGridMode();
+    applyControls();
   }
 
   // крупный значок посреди каталога — в режиме «список названий»
@@ -218,9 +224,9 @@
     allBtn.className = 'catAll' + (allRel ? ' on' : '');
     loadTok++;
     if (io) { io.disconnect(); io = null; }
-    hidePeek();
-    applyMode();
+    applyControls();
     if (allRel) {
+      if (!allData && grid) grid.classList.add('loading');
       try {
         busy = true;
         await loadAllIndex();
@@ -229,7 +235,8 @@
         busy = false;
         allRel = false;
         allBtn.className = 'catAll';
-        applyMode();
+        if (grid) grid.classList.remove('loading');
+        applyControls();
         info.textContent = 'Не получилось загрузить индекс всех релизов: ' + (e && e.message || 'нет связи');
         return;
       }
@@ -237,15 +244,26 @@
       const target = (cur && allSecs.some(s => s.name === cur && s.n > 0)) ? cur : (allSecs.find(s => s.n > 0)?.name || 'Russian');
       pickAll(target);
     } else {
+      if (grid) grid.classList.add('loading');
       if (!secs.length) {
         info.textContent = 'Читаю список разделов…';
+        busy = true;
         const r = await call('open');
-        if (!r || !r.ok) { info.textContent = 'Не получилось открыть каталог: ' + ((r && r.text) || 'нет связи'); return; }
-        secs = r.sections;
+        busy = false;
+        if (!r || !r.ok) {
+          allRel = true;
+          allBtn.className = 'catAll on';
+          if (grid) grid.classList.remove('loading');
+          applyControls();
+          info.textContent = 'Не получилось открыть каталог: ' + ((r && r.text) || 'нет связи');
+          return;
+        }
+        secs = r.sections.map(s => ({ ...s, n: s.n + extraFor(s.name).length }));
       }
       renderTabs();
       const target = (cur && secs.some(s => s.name === cur && s.n > 0)) ? cur : (secs.find(s => s.n > 0)?.name || '');
       if (target) pick(target, true);
+      else if (grid) { grid.innerHTML = ''; applyGridMode(); }
     }
   }
 
@@ -299,6 +317,7 @@
     if (!allRel) return;
     allFiltered = q ? allRows.filter(r => r.key.includes(q)) : allRows;
     grid.innerHTML = '';
+    applyGridMode();
     grid.scrollTop = 0;
     allShown = 0;
     const wrap = el('div', 'catTbl');
@@ -459,13 +478,21 @@
     if (busy) return;
     cur = name; renderTabs();
     const tok = ++loadTok;
-    grid.innerHTML = ''; cards = []; icons = {}; seen.clear(); flight = 0; if (io) io.disconnect(); hidePeek();
+    const fromAll = grid.classList.contains('allTable');
+    if (fromAll) grid.classList.add('loading');
+    else { grid.innerHTML = ''; applyGridMode(); }
+    cards = []; icons = {}; seen.clear(); flight = 0; if (io) io.disconnect(); hidePeek();
     info.textContent = 'Читаю список игр…';
     busy = true;
     const r = await call('games', name, false);
     busy = false;
     if (tok !== loadTok) return;
-    if (!r || !r.ok) { info.textContent = 'Не получилось: ' + ((r && r.text) || 'нет связи'); return; }
+    if (!r || !r.ok) {
+      if (fromAll) grid.classList.remove('loading');
+      info.textContent = 'Не получилось: ' + ((r && r.text) || 'нет связи');
+      return;
+    }
+    if (fromAll) { grid.innerHTML = ''; applyGridMode(true); grid.scrollTop = 0; }
     games = r.games.map((g, pi) => ({ ...g, _pi: pi }));
     const exList = extraFor(name);
     if (exList.length) {

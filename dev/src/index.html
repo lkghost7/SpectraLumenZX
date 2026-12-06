@@ -557,7 +557,9 @@ canvas.rvLock{cursor:none}
 .catTab.empty{color:var(--ink2);opacity:.55;cursor:default;background:none;box-shadow:inset 0 0 0 1px var(--line)}
 .catTab.big{letter-spacing:.5px}
 .catTab.big.on{box-shadow:0 0 18px var(--accG)}
-.catGrid{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;padding:2px 14px 10px;align-content:start;cursor:grab}
+.catGrid{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;padding:2px 14px 10px;align-content:start;cursor:grab;transition:opacity .15s ease}
+.catGrid.loading{opacity:.42;pointer-events:none}
+.catGrid.catFade{animation:catIn .16s ease}
 .catGrid.drag{cursor:grabbing}
 .catGrid::-webkit-scrollbar{width:16px}
 .catGrid::-webkit-scrollbar-track{background:transparent}
@@ -621,7 +623,8 @@ canvas.rvLock{cursor:none}
 .catHead .mini.dis{opacity:.3;pointer-events:none;cursor:default}
 .catAll.dim{opacity:.55}
 .catGrid.allTable{padding:0 14px 12px;cursor:default}
-.catTbl{display:flex;flex-direction:column;border-radius:12px;border:1px solid var(--line);background:var(--card)}
+.catTbl{display:flex;flex-direction:column;border-radius:12px;border:1px solid var(--line);background:var(--card);animation:catIn .16s ease}
+@keyframes catIn{from{opacity:0}to{opacity:1}}
 .catTblRow{display:grid;grid-template-columns:minmax(200px,1.75fr) minmax(150px,1.2fr) minmax(120px,1fr) 48px 244px;align-items:center;gap:12px;padding:7px 14px;border-bottom:1px solid var(--line);transition:background .1s}
 .catTblRow:last-child{border-bottom:0}
 .catTblRow.odd{background:var(--well)}

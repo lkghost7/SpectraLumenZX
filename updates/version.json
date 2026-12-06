@@ -1,12 +1,12 @@
 {
-  "version": "0.84",
+  "version": "0.85",
   "min_exe": "0.79",
-  "bundle_url": "https://raw.githubusercontent.com/lkghost7/SpectraLumenZX/v0.84/updates/bundle.json.gz",
+  "bundle_url": "https://raw.githubusercontent.com/lkghost7/SpectraLumenZX/v0.85/updates/bundle.json.gz",
   "bundle_fallback_url": "https://raw.githubusercontent.com/lkghost7/SpectraLumenZX/main/updates/bundle.json.gz",
-  "sha256": "f2a3cd5f02f5d681464ae54e6ba6065daaba399d7bcb98de8e1376ad2dee3075",
-  "size": 419262,
-  "notes": "Переключение дисков и лент без сброса памяти, пункт «Вставить диск / ленту…» (Ctrl+Shift+O), обновлён README на английском",
+  "sha256": "474c8a1458be30a621110f09f7028b222c70782c1d006f4947d4ed49889b6ffa",
+  "size": 419481,
+  "notes": "Плавное переключение режима «все релизы» в каталоге игр без визуального сжатия",
   "feedback_url": "https://slzx-feedback.lkghost7.workers.dev",
   "exe_url": "https://github.com/lkghost7/SpectraLumenZX/releases/latest/download/SpectraLumenZX.exe",
-  "updated_at": "2026-12-06T12:16:27Z"
+  "updated_at": "2026-12-06T12:26:49Z"
 }
