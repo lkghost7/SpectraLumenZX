@@ -1,12 +1,12 @@
 {
-  "version": "0.90",
+  "version": "0.91",
   "min_exe": "0.88",
-  "bundle_url": "https://raw.githubusercontent.com/lkghost7/SpectraLumenZX/v0.90/updates/bundle.json.gz",
+  "bundle_url": "https://raw.githubusercontent.com/lkghost7/SpectraLumenZX/v0.91/updates/bundle.json.gz",
   "bundle_fallback_url": "https://raw.githubusercontent.com/lkghost7/SpectraLumenZX/main/updates/bundle.json.gz",
-  "sha256": "63d084d726feafe809e229e599e97eb0c036d95777dbf5fbc894d9960fe4237d",
-  "size": 423059,
-  "notes": "Контрастные плашки транспорта (Epic/WebRTC/Photon) для светлых и тёплых тем + ровная раскладка строки комнаты",
+  "sha256": "7f70124d8fcdb758999444fb12043adaaf1b7d600c3ff9faa95933d15f8270bf",
+  "size": 423514,
+  "notes": "Обновлены краткие и понятные описания способов сетевого подключения (EN / RU / ES)",
   "feedback_url": "https://slzx-feedback.lkghost7.workers.dev",
   "exe_url": "https://github.com/lkghost7/SpectraLumenZX/releases/latest/download/SpectraLumenZX.exe",
-  "updated_at": "2026-12-06T18:22:05Z"
+  "updated_at": "2026-12-06T18:24:43Z"
 }

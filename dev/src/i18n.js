@@ -467,6 +467,23 @@
     'Через ретранслятор Epic': ['Via Epic relay', 'Por repetidor Epic'],
     'P2P / ретранслятор': ['P2P / relay', 'P2P / repetidor'],
     'Epic · P2P / ретранслятор': ['Epic · P2P / relay', 'Epic · P2P / repetidor'],
+    'Прямое соединение между игроками. Минимальный пинг, но может не сработать из-за настроек сети.': [
+      'Direct peer-to-peer connection. Lowest ping, though some network setups may block it.',
+      'Conexión directa entre jugadores. Ping mínimo, aunque algunas redes pueden bloquearla.'
+    ],
+    'Всё идёт через европейский сервер. Стабильный вариант, если напрямую подключиться не выходит.': [
+      'Everything goes through the European server. Reliable fallback when direct connection fails.',
+      'Todo pasa por el servidor europeo. Opción estable si no funciona la conexión directa.'
+    ],
+    'Подключение по IP-адресу хоста. Нужны «белый» IP и открытый порт.': [
+      'Connect directly to the host IP address. Requires a public IP and open port.',
+      'Conexión a la IP del anfitrión. Requiere IP pública y puerto abierto.'
+    ],
+    'Скоро появится.': ['Coming soon.', 'Próximamente.'],
+    'Прямая связь, а при проблемах — запасной сервер Epic. Аккаунт не нужен.': [
+      'Direct P2P with automatic Epic relay fallback. No Epic account needed.',
+      'Conexión directa con repetidor automático de Epic. No requiere cuenta de Epic.'
+    ],
     'Epic Online Services: комнаты и прямое соединение с запасным ретранслятором Epic (аккаунт Epic не нужен).': [
       'Epic Online Services: lobbies and direct P2P with automatic Epic relay fallback (no Epic account needed).',
       'Epic Online Services: salas y P2P directo con repetidor automático de Epic (sin cuenta de Epic).'
