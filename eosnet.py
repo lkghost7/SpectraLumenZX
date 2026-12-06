@@ -18,6 +18,8 @@ from ctypes import (
 
 GUID = b'258EAFA5-E914-47DA-95CA-C5AB0DC85B11'
 BUCKET_ID = 'SLZX1'
+HUB_LOBBY_ID = 'SLZX_GLOBAL_HUB_V1'
+HUB_BUCKET_ID = 'SLZX_HUB'
 MAX_P2P_CHUNK = 1100        # EOS_P2P_MAX_PACKET_SIZE = 1170; запас под заголовок фрагмента
 MAX_WS_MSG = 1 << 20        # 1 МБ
 
@@ -254,6 +256,30 @@ class EOS_Lobby_UpdateLobbyCallbackInfo(Structure):
 class EOS_Lobby_AddNotifyLobbyMemberStatusReceivedOptions(Structure):
     _pack_ = 8
     _fields_ = [('ApiVersion', c_int32)]
+
+
+class EOS_Lobby_AddNotifyLobbyMemberUpdateReceivedOptions(Structure):
+    _pack_ = 8
+    _fields_ = [('ApiVersion', c_int32)]
+
+
+class EOS_Lobby_LobbyMemberUpdateReceivedCallbackInfo(Structure):
+    _pack_ = 8
+    _fields_ = [
+        ('ClientData', c_void_p),
+        ('LobbyId', c_char_p),
+        ('TargetUserId', EOS_ProductUserId),
+    ]
+
+
+class EOS_LobbyDetails_GetMemberAttributeCountOptions(Structure):
+    _pack_ = 8
+    _fields_ = [('ApiVersion', c_int32), ('TargetUserId', EOS_ProductUserId)]
+
+
+class EOS_LobbyDetails_CopyMemberAttributeByIndexOptions(Structure):
+    _pack_ = 8
+    _fields_ = [('ApiVersion', c_int32), ('TargetUserId', EOS_ProductUserId), ('AttrIndex', c_uint32)]
 
 
 class EOS_Lobby_LobbyMemberStatusReceivedCallbackInfo(Structure):
@@ -510,6 +536,7 @@ JOIN_LOBBY_CB_T = CFUNCTYPE(None, POINTER(EOS_Lobby_JoinLobbyByIdCallbackInfo))
 LEAVE_LOBBY_CB_T = CFUNCTYPE(None, POINTER(EOS_Lobby_LeaveLobbyCallbackInfo))
 UPDATE_LOBBY_CB_T = CFUNCTYPE(None, POINTER(EOS_Lobby_UpdateLobbyCallbackInfo))
 MEMBER_STATUS_CB_T = CFUNCTYPE(None, POINTER(EOS_Lobby_LobbyMemberStatusReceivedCallbackInfo))
+MEMBER_UPDATE_CB_T = CFUNCTYPE(None, POINTER(EOS_Lobby_LobbyMemberUpdateReceivedCallbackInfo))
 FIND_LOBBY_CB_T = CFUNCTYPE(None, POINTER(EOS_LobbySearch_FindCallbackInfo))
 P2P_REQ_CB_T = CFUNCTYPE(None, POINTER(EOS_P2P_OnIncomingConnectionRequestInfo))
 P2P_EST_CB_T = CFUNCTYPE(None, POINTER(EOS_P2P_OnPeerConnectionEstablishedInfo))
@@ -546,11 +573,16 @@ def _bind_dll(eos):
     eos.EOS_Lobby_UpdateLobbyModification.restype = EOS_EResult
     eos.EOS_LobbyModification_AddAttribute.argtypes = [EOS_HLobbyModification, POINTER(EOS_LobbyModification_AddAttributeOptions)]
     eos.EOS_LobbyModification_AddAttribute.restype = EOS_EResult
+    eos.EOS_LobbyModification_AddMemberAttribute.argtypes = [EOS_HLobbyModification, POINTER(EOS_LobbyModification_AddAttributeOptions)]
+    eos.EOS_LobbyModification_AddMemberAttribute.restype = EOS_EResult
     eos.EOS_LobbyModification_Release.argtypes = [EOS_HLobbyModification]
     eos.EOS_Lobby_UpdateLobby.argtypes = [EOS_HLobby, POINTER(EOS_Lobby_UpdateLobbyOptions), c_void_p, UPDATE_LOBBY_CB_T]
     eos.EOS_Lobby_AddNotifyLobbyMemberStatusReceived.argtypes = [EOS_HLobby, POINTER(EOS_Lobby_AddNotifyLobbyMemberStatusReceivedOptions), c_void_p, MEMBER_STATUS_CB_T]
     eos.EOS_Lobby_AddNotifyLobbyMemberStatusReceived.restype = EOS_NotificationId
     eos.EOS_Lobby_RemoveNotifyLobbyMemberStatusReceived.argtypes = [EOS_HLobby, EOS_NotificationId]
+    eos.EOS_Lobby_AddNotifyLobbyMemberUpdateReceived.argtypes = [EOS_HLobby, POINTER(EOS_Lobby_AddNotifyLobbyMemberUpdateReceivedOptions), c_void_p, MEMBER_UPDATE_CB_T]
+    eos.EOS_Lobby_AddNotifyLobbyMemberUpdateReceived.restype = EOS_NotificationId
+    eos.EOS_Lobby_RemoveNotifyLobbyMemberUpdateReceived.argtypes = [EOS_HLobby, EOS_NotificationId]
     eos.EOS_Lobby_CopyLobbyDetailsHandle.argtypes = [EOS_HLobby, POINTER(EOS_Lobby_CopyLobbyDetailsHandleOptions), POINTER(EOS_HLobbyDetails)]
     eos.EOS_Lobby_CopyLobbyDetailsHandle.restype = EOS_EResult
     eos.EOS_Lobby_CreateLobbySearch.argtypes = [EOS_HLobby, POINTER(EOS_Lobby_CreateLobbySearchOptions), POINTER(EOS_HLobbySearch)]
@@ -577,6 +609,10 @@ def _bind_dll(eos):
     eos.EOS_LobbyDetails_GetMemberCount.restype = c_uint32
     eos.EOS_LobbyDetails_GetMemberByIndex.argtypes = [EOS_HLobbyDetails, POINTER(EOS_LobbyDetails_GetMemberByIndexOptions)]
     eos.EOS_LobbyDetails_GetMemberByIndex.restype = EOS_ProductUserId
+    eos.EOS_LobbyDetails_GetMemberAttributeCount.argtypes = [EOS_HLobbyDetails, POINTER(EOS_LobbyDetails_GetMemberAttributeCountOptions)]
+    eos.EOS_LobbyDetails_GetMemberAttributeCount.restype = c_uint32
+    eos.EOS_LobbyDetails_CopyMemberAttributeByIndex.argtypes = [EOS_HLobbyDetails, POINTER(EOS_LobbyDetails_CopyMemberAttributeByIndexOptions), POINTER(POINTER(EOS_Lobby_Attribute))]
+    eos.EOS_LobbyDetails_CopyMemberAttributeByIndex.restype = EOS_EResult
     eos.EOS_LobbyDetails_Release.argtypes = [EOS_HLobbyDetails]
 
     eos.EOS_P2P_SendPacket.argtypes = [EOS_HP2P, POINTER(EOS_P2P_SendPacketOptions)]
@@ -691,6 +727,7 @@ class EosHost:
         self._ws_loop = None
         self._ws_server = None
         self._ws_conn = None
+        self._hub_ws_conn = None
         self._ws_port = 0
         self._stop_evt = threading.Event()
         self._ready_evt = threading.Event()
@@ -724,6 +761,22 @@ class EosHost:
         self._last_search = 0.0
         self._msg_seq = 0
         self._reasm = {}                # (puid_str, msg_id) -> {parts: {}, total: int, ts: float}
+
+        # Общий хаб (чат и онлайн-статусы игроков, до 64 чел. в одном EOS-лобби)
+        self.hub_want = False
+        self.hub_joined = False
+        self.hub_joining = False
+        self.hub_nick = ''
+        self.hub_st = {'s': 'idle'}
+        self.hub_members = {}           # puid_str -> {'puid', 'nick', 'st'}
+        self.hub_seen_msg = {}          # puid_str -> last msg id
+        self.hub_msg_seq = 0
+        self.hub_msg_queue = []         # исходящие сообщения общего чата
+        self.hub_attr_dirty = False
+        self.hub_updating = False
+        self.hub_last_push = 0.0
+        self.hub_last_sync = 0.0
+        self.hub_rejoin_at = 0.0
 
         # Удерживаем ссылки на CFUNCTYPE-колбэки, чтобы GC их не освободил
         self._cbs = []
@@ -806,6 +859,15 @@ class EosHost:
             except Exception:
                 pass
 
+    def _send_hub_ws(self, obj):
+        c = self._hub_ws_conn
+        loop = self._ws_loop
+        if c and c.alive and loop:
+            try:
+                loop.call_soon_threadsafe(c.send, obj)
+            except Exception:
+                pass
+
     def _run_ws(self, ready_evt):
         loop = asyncio.new_event_loop()
         asyncio.set_event_loop(loop)
@@ -837,10 +899,15 @@ class EosHost:
         except Exception:
             pass
         c = None
+        is_hub = False
         try:
             head = await asyncio.wait_for(reader.readuntil(b'\r\n\r\n'), 10)
+            lines = head.decode('latin-1').split('\r\n')
+            req_parts = lines[0].split(' ') if lines else []
+            path = req_parts[1] if len(req_parts) >= 2 else '/'
+            is_hub = path.startswith('/hub')
             hdr = {}
-            for ln in head.decode('latin-1').split('\r\n')[1:]:
+            for ln in lines[1:]:
                 if ':' in ln:
                     k, v = ln.split(':', 1); hdr[k.strip().lower()] = v.strip()
             key = hdr.get('sec-websocket-key')
@@ -851,9 +918,13 @@ class EosHost:
             writer.write(('HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: %s\r\n\r\n' % acc).encode())
             await writer.drain()
 
-            old = self._ws_conn
             c = _WsConn(writer)
-            self._ws_conn = c
+            if is_hub:
+                old = self._hub_ws_conn
+                self._hub_ws_conn = c
+            else:
+                old = self._ws_conn
+                self._ws_conn = c
             if old and old is not c:
                 old.close()
 
@@ -880,7 +951,10 @@ class EosHost:
                         m = json.loads(pay.decode('utf-8'))
                     except Exception:
                         continue
-                    self._on_ws_msg(c, m)
+                    if is_hub:
+                        self._on_hub_ws_msg(c, m)
+                    else:
+                        self._on_ws_msg(c, m)
         except (asyncio.IncompleteReadError, ConnectionResetError, BrokenPipeError, OSError, asyncio.TimeoutError):
             pass
         except Exception as e:
@@ -888,9 +962,22 @@ class EosHost:
         finally:
             if c:
                 c.close()
-                if self._ws_conn is c:
-                    self._ws_conn = None
-                    self._cmd_q.put(('ws_closed', {}))
+                if is_hub:
+                    if self._hub_ws_conn is c:
+                        self._hub_ws_conn = None
+                        self._cmd_q.put(('hub_leave', {}))
+                else:
+                    if self._ws_conn is c:
+                        self._ws_conn = None
+                        self._cmd_q.put(('ws_closed', {}))
+
+    def _on_hub_ws_msg(self, c, m):
+        op = m.get('op')
+        if op == 'hb':
+            c.send({'op': 'hb'})
+            return
+        if op in ('hub_join', 'hub_leave', 'hub_status', 'hub_msg'):
+            self._cmd_q.put((op, m))
 
     def _on_ws_msg(self, c, m):
         op = m.get('op')
@@ -998,6 +1085,15 @@ class EosHost:
                     now = time.monotonic()
                     if now - self._last_search >= 2.5:
                         self._start_search()
+                if self.ready and self.hub_want:
+                    now = time.monotonic()
+                    if not self.hub_joined and not self.hub_joining and now >= self.hub_rejoin_at:
+                        self._hub_enter()
+                    elif self.hub_joined:
+                        if (self.hub_attr_dirty or self.hub_msg_queue) and not self.hub_updating and now - self.hub_last_push >= 0.35:
+                            self._hub_flush_attrs()
+                        if now - self.hub_last_sync >= 8.0:
+                            self._hub_sync_members(emit_msgs=True)
                 time.sleep(0.005 if self.lobby_id else 0.02)
         except Exception as e:
             self.err = str(e) or e.__class__.__name__
@@ -1009,8 +1105,14 @@ class EosHost:
     def _cleanup_eos(self):
         try:
             if self.plat and self.eos:
+                need_tick = False
                 if self.lobby_id and self.local_puid:
                     self._leave_or_destroy_lobby(quiet=True)
+                    need_tick = True
+                if self.hub_joined and self.local_puid:
+                    self._hub_leave_eos()
+                    need_tick = True
+                if need_tick:
                     for _ in range(25):
                         self.eos.EOS_Platform_Tick(self.plat)
                         time.sleep(0.02)
@@ -1020,6 +1122,7 @@ class EosHost:
                     try:
                         if kind == 'auth': self.eos.EOS_Connect_RemoveNotifyAuthExpiration(self.h_conn, nid)
                         elif kind == 'member': self.eos.EOS_Lobby_RemoveNotifyLobbyMemberStatusReceived(self.h_lobby, nid)
+                        elif kind == 'member_upd': self.eos.EOS_Lobby_RemoveNotifyLobbyMemberUpdateReceived(self.h_lobby, nid)
                         elif kind == 'p2p_req': self.eos.EOS_P2P_RemoveNotifyPeerConnectionRequest(self.h_p2p, nid)
                         elif kind == 'p2p_est': self.eos.EOS_P2P_RemoveNotifyPeerConnectionEstablished(self.h_p2p, nid)
                         elif kind == 'p2p_cls': self.eos.EOS_P2P_RemoveNotifyPeerConnectionClosed(self.h_p2p, nid)
@@ -1087,11 +1190,14 @@ class EosHost:
         def on_member_status(info_ptr):
             c = info_ptr.contents
             lid = c.LobbyId.decode('utf-8', 'replace') if c.LobbyId else ''
-            if lid != self.lobby_id:
-                return
             tp = self._puid_str(c.TargetUserId)
             st = c.CurrentStatus
             if not tp:
+                return
+            if lid == HUB_LOBBY_ID:
+                self._on_hub_member_status(tp, st)
+                return
+            if lid != self.lobby_id:
                 return
             if tp == self.local_puid_str:
                 if st in (1, 2, 3, 5):  # LEFT / DISCONNECTED / KICKED / CLOSED
@@ -1117,6 +1223,19 @@ class EosHost:
         self._cbs.append(on_member_status)
         nid = self.eos.EOS_Lobby_AddNotifyLobbyMemberStatusReceived(self.h_lobby, byref(EOS_Lobby_AddNotifyLobbyMemberStatusReceivedOptions(ApiVersion=1)), None, on_member_status)
         self._notif_ids.append(('member', nid))
+
+        # 2b. Обновления атрибутов участников общего хаба (ники, статусы игр, сообщения чата)
+        @MEMBER_UPDATE_CB_T
+        def on_member_update(info_ptr):
+            c = info_ptr.contents
+            lid = c.LobbyId.decode('utf-8', 'replace') if c.LobbyId else ''
+            if lid == HUB_LOBBY_ID:
+                tp = self._puid_str(c.TargetUserId)
+                if tp:
+                    self._on_hub_member_update(tp, c.TargetUserId)
+        self._cbs.append(on_member_update)
+        nid = self.eos.EOS_Lobby_AddNotifyLobbyMemberUpdateReceived(self.h_lobby, byref(EOS_Lobby_AddNotifyLobbyMemberUpdateReceivedOptions(ApiVersion=1)), None, on_member_update)
+        self._notif_ids.append(('member_upd', nid))
 
         # 3. Входящие P2P-запросы: принимаем, если совпадает SocketName текущей комнаты
         @P2P_REQ_CB_T
@@ -1212,13 +1331,13 @@ class EosHost:
         self._push_eos_info()
 
     def _drain_cmds(self):
+        if not self.ready:
+            return
         while True:
             try:
                 op, m = self._cmd_q.get_nowait()
             except queue.Empty:
                 break
-            if not self.ready:
-                continue
             if op == 'hello':
                 self._send_ws({'op': 'hello', 'rooms': self._public_rooms(), 'v': 1})
                 self._push_eos_info()
@@ -1235,6 +1354,41 @@ class EosHost:
                     self._leave_or_destroy_lobby(quiet=True)
             elif op == 'ev':
                 self._cmd_send_ev(m)
+            elif op == 'hub_join':
+                self.hub_nick = str(m.get('nick') or 'Игрок')[:24]
+                if isinstance(m.get('st'), dict):
+                    self.hub_st = m['st']
+                self.hub_want = True
+                self.hub_attr_dirty = True
+                if self.hub_joined:
+                    self._hub_sync_members(emit_msgs=False)
+                    self._send_hub_ws({'op': 'hub_state', 'joined': True, 'puid': self.local_puid_str, 'members': self._hub_roster_list()})
+                elif not self.hub_joining:
+                    self._hub_enter()
+            elif op == 'hub_leave':
+                self.hub_want = False
+                self._hub_leave_eos()
+                self._send_hub_ws({'op': 'hub_state', 'joined': False, 'puid': self.local_puid_str, 'members': []})
+            elif op == 'hub_status':
+                nn = str(m.get('nick') or self.hub_nick or 'Игрок')[:24]
+                ns = m.get('st') if isinstance(m.get('st'), dict) else self.hub_st
+                if nn != self.hub_nick or ns != self.hub_st:
+                    self.hub_nick = nn
+                    self.hub_st = ns
+                    self.hub_attr_dirty = True
+                    if self.local_puid_str and self.hub_joined:
+                        self.hub_members[self.local_puid_str] = {'puid': self.local_puid_str, 'nick': nn, 'st': ns}
+                        self._send_hub_ws({'op': 'hub_roster', 'members': self._hub_roster_list()})
+            elif op == 'hub_msg':
+                txt = str(m.get('t') or '').strip()[:200]
+                nn = str(m.get('nick') or self.hub_nick or 'Игрок')[:24]
+                if nn != self.hub_nick:
+                    self.hub_nick = nn
+                    self.hub_attr_dirty = True
+                if txt and self.hub_want:
+                    self.hub_msg_queue.append(txt)
+                    if len(self.hub_msg_queue) > 20:
+                        self.hub_msg_queue.pop(0)
 
     # ---------- Поиск и чтение лобби ----------
     def _public_rooms(self):
@@ -1596,3 +1750,239 @@ class EosHost:
                 self._send_ws({'op': 'ev', 'ev': arr[0], 'd': arr[1], 'from': nr})
         except Exception:
             pass
+
+    # ---------- Общий хаб (EOS Lobby на 64 игрока: чат + онлайн-статусы) ----------
+    def _hub_roster_list(self):
+        out = []
+        for puid, info in self.hub_members.items():
+            out.append({'puid': puid, 'nick': info.get('nick') or 'Игрок', 'st': info.get('st') or {'s': 'idle'}, 'me': puid == self.local_puid_str})
+        out.sort(key=lambda x: (0 if x['me'] else 1, x['nick'].lower()))
+        return out
+
+    def _hub_read_member_attrs(self, det, target_puid):
+        cnt = self.eos.EOS_LobbyDetails_GetMemberAttributeCount(det, byref(EOS_LobbyDetails_GetMemberAttributeCountOptions(ApiVersion=1, TargetUserId=target_puid)))
+        attrs = {}
+        for ai in range(cnt):
+            ap = POINTER(EOS_Lobby_Attribute)()
+            if self.eos.EOS_LobbyDetails_CopyMemberAttributeByIndex(det, byref(EOS_LobbyDetails_CopyMemberAttributeByIndexOptions(ApiVersion=1, TargetUserId=target_puid, AttrIndex=ai)), byref(ap)) == 0 and ap:
+                try:
+                    d = ap.contents.Data.contents
+                    k = d.Key.decode('utf-8', 'replace').lower() if d.Key else ''
+                    if d.ValueType == 3:
+                        val = d.Value.AsUtf8.decode('utf-8', 'replace') if d.Value.AsUtf8 else ''
+                    elif d.ValueType == 1:
+                        val = str(int(d.Value.AsInt64))
+                    else:
+                        val = ''
+                    if k:
+                        attrs[k] = val
+                finally:
+                    self.eos.EOS_Lobby_Attribute_Release(ap)
+        return attrs
+
+    def _hub_apply_member(self, puid_s, attrs, emit_msgs=True):
+        nick = (attrs.get('nick') or '').strip()[:24]
+        if not nick:
+            prev = self.hub_members.get(puid_s)
+            nick = (prev.get('nick') if prev else '') or ('Игрок#' + puid_s[-4:])
+        st = {'s': 'idle'}
+        if attrs.get('st'):
+            try:
+                parsed = json.loads(attrs['st'])
+                if isinstance(parsed, dict):
+                    st = parsed
+            except Exception:
+                pass
+        prev = self.hub_members.get(puid_s)
+        changed = not prev or prev.get('nick') != nick or prev.get('st') != st
+        self.hub_members[puid_s] = {'puid': puid_s, 'nick': nick, 'st': st}
+
+        if attrs.get('msg'):
+            try:
+                mo = json.loads(attrs['msg'])
+                mid = int(mo.get('id') or 0)
+                txt = str(mo.get('t') or '').strip()[:200]
+                prev_id = self.hub_seen_msg.get(puid_s, -1)
+                if not emit_msgs:
+                    self.hub_seen_msg[puid_s] = max(prev_id, mid)
+                elif mid > prev_id and txt:
+                    self.hub_seen_msg[puid_s] = mid
+                    if puid_s != self.local_puid_str:
+                        self._send_hub_ws({'op': 'hub_msg', 'puid': puid_s, 'nick': nick, 't': txt, 'ts': int(mo.get('ts') or time.time())})
+            except Exception:
+                pass
+        return changed
+
+    def _hub_sync_members(self, emit_msgs=True):
+        self.hub_last_sync = time.monotonic()
+        if not self.hub_joined or not self.local_puid:
+            return
+        det = EOS_HLobbyDetails()
+        if self.eos.EOS_Lobby_CopyLobbyDetailsHandle(self.h_lobby, byref(EOS_Lobby_CopyLobbyDetailsHandleOptions(ApiVersion=1, LobbyId=HUB_LOBBY_ID.encode('ascii'), LocalUserId=self.local_puid)), byref(det)) != 0 or not det:
+            return
+        try:
+            mc = self.eos.EOS_LobbyDetails_GetMemberCount(det, byref(EOS_LobbyDetails_GetMemberCountOptions(ApiVersion=1)))
+            alive = set()
+            changed = False
+            for mi in range(mc):
+                mp = self.eos.EOS_LobbyDetails_GetMemberByIndex(det, byref(EOS_LobbyDetails_GetMemberByIndexOptions(ApiVersion=1, MemberIndex=mi)))
+                if not mp:
+                    continue
+                ps = self._puid_str(mp)
+                if not ps:
+                    continue
+                alive.add(ps)
+                attrs = self._hub_read_member_attrs(det, mp)
+                if ps == self.local_puid_str and self.hub_nick:
+                    attrs.setdefault('nick', self.hub_nick)
+                if self._hub_apply_member(ps, attrs, emit_msgs=emit_msgs):
+                    changed = True
+            for stale in [k for k in list(self.hub_members.keys()) if k not in alive]:
+                self.hub_members.pop(stale, None)
+                self.hub_seen_msg.pop(stale, None)
+                changed = True
+            if changed:
+                self._send_hub_ws({'op': 'hub_roster', 'members': self._hub_roster_list()})
+        finally:
+            self.eos.EOS_LobbyDetails_Release(det)
+
+    def _hub_enter(self, retry_after_create=False):
+        if self.hub_joining or self.hub_joined or not self.local_puid:
+            return
+        self.hub_joining = True
+
+        def on_joined(info_ptr):
+            rc = info_ptr.contents.ResultCode
+            if rc == 0:
+                self.hub_joining = False
+                self._hub_on_entered()
+                return
+            if retry_after_create:
+                self.hub_joining = False
+                self.hub_rejoin_at = time.monotonic() + 3.0
+                return
+            # Хаб ещё не создан — создаём общий хаб с авто-миграцией хоста (bDisableHostMigration=0)
+            def on_created(c_ptr):
+                crc = c_ptr.contents.ResultCode
+                self.hub_joining = False
+                if crc == 0:
+                    self._hub_on_entered()
+                elif crc == 9002:  # EOS_Lobby_LobbyAlreadyExists (кто-то создал на миллисекунду раньше)
+                    self._hub_enter(retry_after_create=True)
+                else:
+                    self.hub_rejoin_at = time.monotonic() + 3.0
+
+            ccb = self._pin_cb(CREATE_LOBBY_CB_T, on_created)
+            clopt = EOS_Lobby_CreateLobbyOptions(
+                ApiVersion=10,
+                LocalUserId=self.local_puid,
+                MaxLobbyMembers=64,
+                PermissionLevel=0,
+                bPresenceEnabled=0,
+                bAllowInvites=0,
+                BucketId=HUB_BUCKET_ID.encode('ascii'),
+                bDisableHostMigration=0,
+                bEnableRTCRoom=0,
+                LobbyId=HUB_LOBBY_ID.encode('ascii'),
+                bEnableJoinById=1,
+            )
+            self.eos.EOS_Lobby_CreateLobby(self.h_lobby, byref(clopt), None, ccb)
+
+        jcb = self._pin_cb(JOIN_LOBBY_CB_T, on_joined)
+        jopt = EOS_Lobby_JoinLobbyByIdOptions(
+            ApiVersion=3,
+            LobbyId=HUB_LOBBY_ID.encode('ascii'),
+            LocalUserId=self.local_puid,
+            bPresenceEnabled=0,
+            LocalRTCOptions=None,
+            bCrossplayOptOut=0,
+            RTCRoomJoinActionType=0,
+        )
+        self.eos.EOS_Lobby_JoinLobbyById(self.h_lobby, byref(jopt), None, jcb)
+
+    def _hub_on_entered(self):
+        if not self.hub_want:
+            self._hub_leave_eos()
+            return
+        self.hub_joined = True
+        self.hub_members.clear()
+        self.hub_seen_msg.clear()
+        self._hub_sync_members(emit_msgs=False)
+        if self.local_puid_str:
+            self.hub_members[self.local_puid_str] = {'puid': self.local_puid_str, 'nick': self.hub_nick or 'Игрок', 'st': self.hub_st}
+        self.hub_attr_dirty = True
+        self._send_hub_ws({'op': 'hub_state', 'joined': True, 'puid': self.local_puid_str, 'members': self._hub_roster_list()})
+        self._hub_flush_attrs()
+
+    def _hub_leave_eos(self):
+        was = self.hub_joined
+        self.hub_joined = False
+        self.hub_joining = False
+        self.hub_updating = False
+        self.hub_attr_dirty = False
+        self.hub_msg_queue.clear()
+        self.hub_members.clear()
+        self.hub_seen_msg.clear()
+        if was and self.local_puid and self.h_lobby:
+            cb = self._pin_cb(LEAVE_LOBBY_CB_T, lambda _i: None)
+            self.eos.EOS_Lobby_LeaveLobby(self.h_lobby, byref(EOS_Lobby_LeaveLobbyOptions(ApiVersion=1, LocalUserId=self.local_puid, LobbyId=HUB_LOBBY_ID.encode('ascii'))), None, cb)
+
+    def _hub_flush_attrs(self):
+        if not self.hub_joined or self.hub_updating or not self.local_puid:
+            return
+        mod = EOS_HLobbyModification()
+        if self.eos.EOS_Lobby_UpdateLobbyModification(self.h_lobby, byref(EOS_Lobby_UpdateLobbyModificationOptions(ApiVersion=1, LocalUserId=self.local_puid, LobbyId=HUB_LOBBY_ID.encode('ascii'))), byref(mod)) != 0:
+            return
+        attrs = [
+            ('nick', self.hub_nick or 'Игрок'),
+            ('st', json.dumps(self.hub_st or {'s': 'idle'}, ensure_ascii=False, separators=(',', ':'))),
+        ]
+        if self.hub_msg_queue:
+            txt = self.hub_msg_queue.pop(0)
+            self.hub_msg_seq += 1
+            attrs.append(('msg', json.dumps({'id': self.hub_msg_seq, 'ts': int(time.time()), 't': txt}, ensure_ascii=False, separators=(',', ':'))))
+        for k, v in attrs:
+            ad = EOS_Lobby_AttributeData(ApiVersion=1, Key=k.encode('ascii'), ValueType=3)
+            ad.Value.AsUtf8 = v.encode('utf-8')
+            self.eos.EOS_LobbyModification_AddMemberAttribute(mod, byref(EOS_LobbyModification_AddAttributeOptions(ApiVersion=2, Attribute=pointer(ad), Visibility=0)))
+
+        self.hub_updating = True
+        self.hub_attr_dirty = False
+        self.hub_last_push = time.monotonic()
+
+        def on_upd(_u_ptr):
+            self.hub_updating = False
+
+        ucb = self._pin_cb(UPDATE_LOBBY_CB_T, on_upd)
+        self.eos.EOS_Lobby_UpdateLobby(self.h_lobby, byref(EOS_Lobby_UpdateLobbyOptions(ApiVersion=1, LobbyModificationHandle=mod)), None, ucb)
+        self.eos.EOS_LobbyModification_Release(mod)
+
+    def _on_hub_member_status(self, tp, st):
+        if tp == self.local_puid_str:
+            if st in (1, 2, 3, 5):
+                self.hub_joined = False
+                self.hub_members.clear()
+                self._send_hub_ws({'op': 'hub_state', 'joined': False, 'puid': self.local_puid_str, 'members': []})
+                if self.hub_want:
+                    self.hub_rejoin_at = time.monotonic() + 2.0
+            return
+        if st == 0:  # JOINED
+            self._hub_sync_members(emit_msgs=True)
+        elif st in (1, 2, 3, 5):
+            if tp in self.hub_members:
+                self.hub_members.pop(tp, None)
+                self.hub_seen_msg.pop(tp, None)
+                self._send_hub_ws({'op': 'hub_roster', 'members': self._hub_roster_list()})
+
+    def _on_hub_member_update(self, tp, target_handle):
+        if not self.hub_joined:
+            return
+        det = EOS_HLobbyDetails()
+        if self.eos.EOS_Lobby_CopyLobbyDetailsHandle(self.h_lobby, byref(EOS_Lobby_CopyLobbyDetailsHandleOptions(ApiVersion=1, LobbyId=HUB_LOBBY_ID.encode('ascii'), LocalUserId=self.local_puid)), byref(det)) != 0 or not det:
+            return
+        try:
+            attrs = self._hub_read_member_attrs(det, target_handle)
+            if self._hub_apply_member(tp, attrs, emit_msgs=True):
+                self._send_hub_ws({'op': 'hub_roster', 'members': self._hub_roster_list()})
+        finally:
+            self.eos.EOS_LobbyDetails_Release(det)

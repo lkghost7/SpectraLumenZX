@@ -1,12 +1,12 @@
 {
-  "version": "0.92",
-  "min_exe": "0.88",
-  "bundle_url": "https://raw.githubusercontent.com/lkghost7/SpectraLumenZX/v0.92/updates/bundle.json.gz",
+  "version": "0.93",
+  "min_exe": "0.93",
+  "bundle_url": "https://raw.githubusercontent.com/lkghost7/SpectraLumenZX/v0.93/updates/bundle.json.gz",
   "bundle_fallback_url": "https://raw.githubusercontent.com/lkghost7/SpectraLumenZX/main/updates/bundle.json.gz",
-  "sha256": "98163a675efdd8d8db326e13d98ed27e3dbe505a03ef6457330e9dd30bc4fc50",
-  "size": 424724,
-  "notes": "Photon: лимит 18/18 MAX (2 слота в резерве для WebRTC) со счётчиком в меню и запасной сигналинг WebRTC через Epic при переполнении Photon",
+  "sha256": "edb692a9c3134ebb1fdf6ddb039aabeca6f90f1eb5c33de4faf91f841fd81495",
+  "size": 428801,
+  "notes": "Общий хаб-чат через Epic Online Services: статистика онлайн по наведению (кто с кем и во что играет), режим Оффлайн с затемнением чата и кнопка Очистить в чатах",
   "feedback_url": "https://slzx-feedback.lkghost7.workers.dev",
   "exe_url": "https://github.com/lkghost7/SpectraLumenZX/releases/latest/download/SpectraLumenZX.exe",
-  "updated_at": "2026-12-06T18:43:20Z"
+  "updated_at": "2026-12-06T19:02:09Z"
 }

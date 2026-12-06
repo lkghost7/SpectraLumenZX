@@ -204,6 +204,12 @@
   let chatLog = [], chatEl = null, chatList = null, chatInp = null, chatSide = null;
   // Системные сообщения (вошёл, вышел, пауза…) в чате — по галочке, у каждого игрока своя; по умолчанию скрыты.
   let chatSysOn = lsGet('zx.chatsys', '0') === '1';
+  // Общий хаб-чат (EOS Lobby SLZX_GLOBAL_HUB_V1): видят все, кто онлайн, со статистикой игр по наведению.
+  let hubOff = lsGet('zx.huboff', '0') === '1';
+  let hubWs = null, hubHb = 0, hubJoined = false, hubMembers = [], hubLog = [], hubLastStatusKey = '';
+  let hubEl = null, hubList = null, hubInp = null, hubSendBtn = null, hubClrBtn = null, hubOnlineTxt = null, hubPop = null, hubToggleBtn = null, hubVeilTxt = null;
+  const HUB_COLORS_DARK = ['#ff7a7a', '#4be38e', '#7cc4ff', '#d094ff', '#ffbe5c', '#5ce6d0', '#ff8ed4'];
+  const HUB_COLORS_LIGHT = ['#b32626', '#106e3f', '#0a5ca8', '#6b2fa8', '#995700', '#0a6e66', '#9e266d'];
   let hud = null, hudTxt = null, hudAt = 0, askBox = null, hudKind = null, hudPing = null, pings = [], pingShown = 0;
   let reconn = 0, reconnTry = 0, peerAway = 0, needAt = 0;   // переподключение, «второй выпал», запрос пропавших нажатий
   // mode: '' — всё хорошо; 'down' — связь потеряна, сами вернуться не смогли; 'redo' — перезаходим заново
@@ -942,14 +948,254 @@
     const b = el('button', 'chatSend', '➤'); b.type = 'submit'; b.title = 'Отправить (Enter)';
     form.onsubmit = e => { e.preventDefault(); chatSend(); chatInp.focus(); };
     form.appendChild(chatInp); form.appendChild(b);
-    chatEl.appendChild(chatList); chatEl.appendChild(form);
+    const foot = el('div', 'chatFoot');
+    const clr = el('button', 'chatClrBtn', 'Очистить'); clr.type = 'button'; clr.title = 'Очистить все сообщения чата';
+    clr.onclick = () => { chatLog = []; if (chatList) chatList.innerHTML = ''; };
+    foot.appendChild(clr);
+    chatEl.appendChild(chatList); chatEl.appendChild(form); chatEl.appendChild(foot);
     for (const m of chatLog) chatList.appendChild(chatLine(m));
   }
   function chatMount(where) {
     chatBuild();
-    if (chatEl.parentNode !== where) { where.appendChild(chatEl); chatList.scrollTop = chatList.scrollHeight; }
+    if (chatEl.parentNode !== where) { where.innerHTML = ''; where.appendChild(chatEl); chatList.scrollTop = chatList.scrollHeight; }
   }
   function chatReset() { chatLog = []; if (chatList) chatList.innerHTML = ''; if (chatInp) chatInp.value = ''; }
+
+  // ---------- общий хаб-чат и онлайн-статусы (через EOS) ----------
+  function hubColor(puid, name) {
+    const dark = (document.documentElement.dataset.mode || 'dark') === 'dark';
+    const pal = dark ? HUB_COLORS_DARK : HUB_COLORS_LIGHT;
+    const s = String(puid || name || 'x');
+    let h = 0; for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0;
+    return pal[h % pal.length];
+  }
+  function hubMyStatus() {
+    if (started && pick) {
+      let opp = '';
+      if (P3()) opp = roster.map(x => x.n).filter(Boolean).join(', ');
+      else if (peer.here && peer.nick) opp = peer.nick;
+      return { s: 'play', g: pick.t, p: opp, m: netMode };
+    }
+    if ((st === 'lobby' || st === 'ready') && pick) {
+      return { s: 'wait', g: pick.t, p: peer.here && peer.nick ? peer.nick : '', m: netMode };
+    }
+    return { s: 'idle' };
+  }
+  function hubSendWs(o) {
+    if (!hubWs || hubWs.readyState !== 1) return false;
+    try { hubWs.send(JSON.stringify(o)); return true; } catch (e) { return false; }
+  }
+  function hubPushStatus(force) {
+    if (hubOff || !hubWs || hubWs.readyState !== 1) return;
+    const stObj = hubMyStatus(), nn = nick || makeNick();
+    const key = nn + '|' + JSON.stringify(stObj);
+    if (!force && key === hubLastStatusKey) return;
+    hubLastStatusKey = key;
+    hubSendWs({ op: 'hub_status', nick: nn, st: stObj });
+  }
+  function hubDisconnect() {
+    clearInterval(hubHb); hubHb = 0;
+    const ws = hubWs; hubWs = null;
+    if (ws) {
+      ws.onopen = ws.onmessage = ws.onclose = ws.onerror = null;
+      try { if (ws.readyState === 1) ws.send(JSON.stringify({ op: 'hub_leave' })); } catch (e) { }
+      try { ws.close(); } catch (e) { }
+    }
+    hubJoined = false; hubMembers = []; hubLastStatusKey = '';
+    hubUpdUi();
+  }
+  function hubEnsure() {
+    if (hubOff || !pyNet()) { hubDisconnect(); return; }
+    if (hubWs && (hubWs.readyState === 0 || hubWs.readyState === 1)) { hubPushStatus(false); return; }
+    if (!eosPort) {
+      eosEnsure().then(p => { if (p && !hubOff) hubEnsure(); else hubUpdUi(); });
+      return;
+    }
+    let ws;
+    try { ws = new WebSocket('ws://127.0.0.1:' + eosPort + '/hub'); } catch (e) { return; }
+    hubWs = ws;
+    ws.onopen = () => {
+      if (hubWs !== ws) return;
+      if (hubOff) { hubDisconnect(); return; }
+      const nn = nick || makeNick(), stObj = hubMyStatus();
+      hubLastStatusKey = nn + '|' + JSON.stringify(stObj);
+      hubSendWs({ op: 'hub_join', nick: nn, st: stObj });
+      clearInterval(hubHb);
+      hubHb = setInterval(() => { if (hubWs === ws) hubSendWs({ op: 'hb' }); }, 4000);
+    };
+    ws.onmessage = e => {
+      if (hubWs !== ws || hubOff) return;
+      let m; try { m = JSON.parse(e.data); } catch (x) { return; }
+      if (m.op === 'hub_state') {
+        hubJoined = !!m.joined;
+        hubMembers = Array.isArray(m.members) ? m.members : [];
+        hubUpdUi();
+      } else if (m.op === 'hub_roster') {
+        hubMembers = Array.isArray(m.members) ? m.members : [];
+        hubUpdUi();
+      } else if (m.op === 'hub_msg') {
+        hubAddMsg({ puid: m.puid || '', n: m.nick || 'Игрок', t: m.t || '' });
+      }
+    };
+    ws.onclose = () => {
+      if (hubWs !== ws) return;
+      clearInterval(hubHb); hubHb = 0; hubWs = null; hubJoined = false;
+      hubUpdUi();
+      if (!hubOff && pyNet()) setTimeout(() => { if (!hubOff && !hubWs) hubEnsure(); }, 3000);
+    };
+    ws.onerror = () => { };
+  }
+  function hubLine(m) {
+    const d = el('div', 'chatMsg');
+    const b = el('b', '', String(m.n || 'Игрок') + ': ');
+    b.style.color = hubColor(m.puid, m.n);
+    d.appendChild(b); d.appendChild(document.createTextNode(String(m.t)));
+    return d;
+  }
+  function hubAddMsg(m) {
+    if (hubOff || !m || !m.t) return;
+    hubLog.push(m); if (hubLog.length > 300) hubLog.shift();
+    if (hubList) {
+      hubList.appendChild(hubLine(m));
+      while (hubList.childNodes.length > 300) hubList.firstChild.remove();
+      hubList.scrollTop = hubList.scrollHeight;
+    }
+  }
+  function hubSend() {
+    if (hubOff || !hubInp) return;
+    const t = hubInp.value.replace(/\s+/g, ' ').trim().slice(0, 200);
+    if (!t) return;
+    hubInp.value = '';
+    const nn = nick || makeNick();
+    if (!hubSendWs({ op: 'hub_msg', nick: nn, t })) { hubEnsure(); return; }
+    hubAddMsg({ puid: eosInfo && eosInfo.puid || 'me', n: nn, t });
+  }
+  function hubSetOff(off) {
+    hubOff = !!off;
+    lsSet('zx.huboff', hubOff ? '1' : '0');
+    if (hubOff) {
+      hubLog = []; if (hubList) hubList.innerHTML = '';
+      hubDisconnect();
+    } else {
+      hubUpdUi();
+      hubEnsure();
+    }
+  }
+  function hubRenderPop() {
+    if (!hubPop) return;
+    hubPop.innerHTML = '';
+    if (hubOff || !pyNet()) return;
+    const playing = [], waiting = [], idle = [], seenPairs = new Set();
+    for (const u of hubMembers) {
+      const s = u.st || { s: 'idle' };
+      const nm = u.nick || 'Игрок';
+      if (s.s === 'play' && s.g) {
+        const opp = (s.p || '').trim();
+        const key = opp ? [nm, opp].sort().join('|') + '|' + s.g : nm + '|' + s.g;
+        if (!seenPairs.has(key)) {
+          seenPairs.add(key);
+          playing.push({ names: opp ? nm + ' + ' + opp : nm, game: s.g });
+        }
+      } else if (s.s === 'wait' && s.g) {
+        waiting.push({ name: nm, game: s.g });
+      } else {
+        idle.push({ name: nm, me: !!u.me });
+      }
+    }
+    if (playing.length) {
+      hubPop.appendChild(el('div', 'hubPopSec', 'Играют сейчас'));
+      for (const p of playing) {
+        const r = el('div', 'hubPopRow');
+        r.appendChild(el('b', '', p.names));
+        r.appendChild(el('span', '', p.game));
+        hubPop.appendChild(r);
+      }
+    }
+    if (waiting.length) {
+      hubPop.appendChild(el('div', 'hubPopSec', 'Ждут в комнате'));
+      for (const w of waiting) {
+        const r = el('div', 'hubPopRow');
+        r.appendChild(el('b', '', w.name));
+        r.appendChild(el('span', '', w.game));
+        hubPop.appendChild(r);
+      }
+    }
+    hubPop.appendChild(el('div', 'hubPopSec', 'В сети'));
+    const chips = el('div', 'hubPopNames');
+    const allNames = idle.length ? idle : (!playing.length && !waiting.length ? [{ name: nick || 'Вы', me: true }] : []);
+    if (allNames.length) {
+      for (const u of allNames) chips.appendChild(el('span', 'hubPopChip' + (u.me ? ' me' : ''), u.name));
+      hubPop.appendChild(chips);
+    } else {
+      hubPop.appendChild(el('div', 'note', 'Все игроки сейчас в играх'));
+    }
+  }
+  function hubUpdUi() {
+    if (!hubEl) return;
+    const noApp = !pyNet();
+    const isOff = hubOff || noApp;
+    hubEl.classList.toggle('off', isOff);
+    if (hubToggleBtn) {
+      hubToggleBtn.style.display = noApp ? 'none' : '';
+      hubToggleBtn.classList.toggle('off', hubOff);
+      hubToggleBtn.innerHTML = '<i></i>' + (hubOff ? 'Оффлайн' : 'Онлайн');
+      hubToggleBtn.title = hubOff ? 'Включить общий чат и видимость игроков' : 'Отключить общий чат (Оффлайн)';
+    }
+    if (hubOnlineTxt) {
+      if (noApp) hubOnlineTxt.textContent = 'Оффлайн';
+      else if (hubOff) hubOnlineTxt.textContent = 'Оффлайн';
+      else if (!hubJoined) hubOnlineTxt.textContent = 'Подключение…';
+      else hubOnlineTxt.textContent = 'Онлайн: ' + Math.max(1, hubMembers.length);
+    }
+    if (hubVeilTxt) {
+      hubVeilTxt.innerHTML = noApp
+        ? '<b>Общий чат недоступен</b><span>Доступен в приложении SpectraLumenZX.exe</span>'
+        : '<b>Чат отключён (Оффлайн)</b><span>Вы видите игры и комнаты, но чат и статусы скрыты. Нажмите «Оффлайн» выше, чтобы вернуться.</span>';
+    }
+    const dis = isOff || !hubJoined;
+    if (hubInp) hubInp.disabled = dis;
+    if (hubSendBtn) hubSendBtn.disabled = dis;
+    if (hubClrBtn) hubClrBtn.disabled = isOff;
+    hubRenderPop();
+  }
+  function hubBuild() {
+    if (hubEl) return;
+    hubEl = el('div', 'netChat hubChat');
+    const head = el('div', 'hubHead');
+    const ow = el('div', 'hubOnlineWrap');
+    const ob = el('div', 'hubOnlineBtn');
+    ob.appendChild(el('i'));
+    hubOnlineTxt = el('span', '', 'Онлайн');
+    ob.appendChild(hubOnlineTxt);
+    hubPop = el('div', 'hubPop');
+    ow.appendChild(ob); ow.appendChild(hubPop);
+    hubToggleBtn = el('button', 'hubToggle'); hubToggleBtn.type = 'button';
+    hubToggleBtn.onclick = () => hubSetOff(!hubOff);
+    head.appendChild(ow); head.appendChild(hubToggleBtn);
+    hubEl.appendChild(head);
+
+    const body = el('div', 'hubBody');
+    hubList = el('div', 'chatList');
+    const form = el('form', 'chatForm');
+    hubInp = el('input', 'chatInp'); hubInp.placeholder = 'Общий чат… Enter — отправить'; hubInp.maxLength = 200; hubInp.autocomplete = 'off';
+    hubSendBtn = el('button', 'chatSend', '➤'); hubSendBtn.type = 'submit'; hubSendBtn.title = 'Отправить (Enter)';
+    form.onsubmit = e => { e.preventDefault(); hubSend(); if (!hubInp.disabled) hubInp.focus(); };
+    form.appendChild(hubInp); form.appendChild(hubSendBtn);
+    const foot = el('div', 'chatFoot');
+    hubClrBtn = el('button', 'chatClrBtn', 'Очистить'); hubClrBtn.type = 'button'; hubClrBtn.title = 'Очистить все сообщения чата';
+    hubClrBtn.onclick = () => { hubLog = []; if (hubList) hubList.innerHTML = ''; };
+    foot.appendChild(hubClrBtn);
+    hubVeilTxt = el('div', 'hubVeil');
+    body.appendChild(hubList); body.appendChild(form); body.appendChild(foot); body.appendChild(hubVeilTxt);
+    hubEl.appendChild(body);
+    for (const m of hubLog) hubList.appendChild(hubLine(m));
+    hubUpdUi();
+  }
+  function hubMount(where) {
+    hubBuild();
+    if (hubEl.parentNode !== where) { where.innerHTML = ''; where.appendChild(hubEl); hubList.scrollTop = hubList.scrollHeight; }
+    hubUpdUi();
+  }
   // чат поверх игры: на экране «НАЧАТЬ» и на паузе
   function screenChat(on) {
     if (on && !chatSide) {
@@ -1752,8 +1998,12 @@
     body.innerHTML = '';
     body.classList.toggle('pick', st === 'pick');
     const inLobby = st === 'lobby';
+    const inPick = st === 'pick';
     box.classList.toggle('room', inLobby);
+    box.classList.toggle('hub', inPick);
     if (inLobby) chatMount($('#netChatCol'));
+    else if (inPick) hubMount($('#netChatCol'));
+    hubPushStatus(false);
 
     if (st === 'pick') {
       if (netMode === 'ip') ipBlock(body);
@@ -2132,7 +2382,7 @@
     if (I.players > 1) line('Подключено к серверу: ' + I.players + ' (вы и друг).', 'ok');
   }
 
-  function open() { if (api().unlockMouse) api().unlockMouse(); if (!nick) nick = makeNick(); render(); box.classList.add('show'); if (st === 'pick') refreshRooms(); }
+  function open() { if (api().unlockMouse) api().unlockMouse(); if (!nick) nick = makeNick(); render(); box.classList.add('show'); if (st === 'pick') refreshRooms(); if (!hubOff) hubEnsure(); }
   function close() { if (box) box.classList.remove('show'); closeModeMenu(); peekDrop(); }
   const isOpen = () => !!box && box.classList.contains('show');
 
@@ -2143,7 +2393,7 @@
     if (e.target && e.target.closest && e.target.closest('.netChat')) return;     // Enter в чате — отправка сообщения, не старт
     if (st === 'ready' && host && !isOpen() && !asking() && (e.code === 'Enter' || e.code === 'NumpadEnter')) { e.preventDefault(); go(); }
   }, true);
-  setInterval(() => { if (lbc || mode) netStatus(); if (st === 'pick' && netMode === 'ip') updIpNote(); }, 1000);
+  setInterval(() => { if (lbc || mode) netStatus(); if (st === 'pick' && netMode === 'ip') updIpNote(); if (!hubOff && hubWs) hubPushStatus(false); }, 1000);
   window.ZXNet = { open, close, isOpen, active, tick, stop: () => { leave(true); close(); }, state: () => st,
     // для проверок и для строки состояния: способ связи и прямой канал
     log: () => jl.join('\n'),

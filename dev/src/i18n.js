@@ -488,6 +488,25 @@
     'Знакомлю WebRTC через Epic…': ['Pairing WebRTC via Epic…', 'Conectando WebRTC vía Epic…'],
     'Связь: напрямую, WebRTC (знакомство через Epic)…': ['Connection: direct WebRTC (paired via Epic)…', 'Conexión: WebRTC directo (vía Epic)…'],
     'Связь: напрямую, WebRTC (знакомство через Epic) — ждём второго игрока': ['Connection: direct WebRTC (via Epic) — waiting for player 2', 'Conexión: WebRTC directo (vía Epic) — esperando al jugador 2'],
+    'Очистить': ['Clear', 'Limpiar'],
+    'Очистить все сообщения чата': ['Clear all chat messages', 'Borrar todos los mensajes del chat'],
+    'Общий чат… Enter — отправить': ['Global chat… Enter to send', 'Chat global… Enter para enviar'],
+    'Оффлайн': ['Offline', 'Desconectado'],
+    'Онлайн': ['Online', 'En línea'],
+    'Подключение…': ['Connecting…', 'Conectando…'],
+    'Включить общий чат и видимость игроков': ['Enable global chat and player visibility', 'Activar chat global y visibilidad de jugadores'],
+    'Отключить общий чат (Оффлайн)': ['Disable global chat (Offline)', 'Desactivar chat global (Desconectado)'],
+    'Чат отключён (Оффлайн)': ['Chat disabled (Offline)', 'Chat desactivado (Desconectado)'],
+    'Вы видите игры и комнаты, но чат и статусы скрыты. Нажмите «Оффлайн» выше, чтобы вернуться.': [
+      'You can still see games and rooms, while chat and statuses are hidden. Click "Offline" above to return.',
+      'Sigues viendo juegos y salas, pero el chat y los estados están ocultos. Pulsa «Desconectado» arriba para volver.'
+    ],
+    'Общий чат недоступен': ['Global chat unavailable', 'Chat global no disponible'],
+    'Доступен в приложении SpectraLumenZX.exe': ['Available in the SpectraLumenZX.exe desktop app', 'Disponible en la aplicación SpectraLumenZX.exe'],
+    'Играют сейчас': ['Playing now', 'Jugando ahora'],
+    'Ждут в комнате': ['Waiting in room', 'Esperando en sala'],
+    'В сети': ['Online', 'En línea'],
+    'Все игроки сейчас в играх': ['All players are currently in games', 'Todos los jugadores están jugando'],
     'Epic Online Services: комнаты и прямое соединение с запасным ретранслятором Epic (аккаунт Epic не нужен).': [
       'Epic Online Services: lobbies and direct P2P with automatic Epic relay fallback (no Epic account needed).',
       'Epic Online Services: salas y P2P directo con repetidor automático de Epic (sin cuenta de Epic).'
@@ -628,6 +647,7 @@
     [/^назад ×(.+)$/, 'rewind ×$1', 'rebobinar ×$1'],
     [/^Темп (.+)$/, 'Tempo $1', 'Ritmo $1'],
     [/^Комната (\d+)$/, 'Room $1', 'Sala $1'],
+    [/^Онлайн: (\d+)$/, 'Online: $1', 'En línea: $1'],
     [/^Сервер Photon заполнен \((\d+)\/(\d+) MAX\) — 2 слота в резерве для WebRTC\. Выберите WebRTC или Epic\.$/, 'Photon server is full ($1/$2 MAX) — 2 slots reserved for WebRTC. Choose WebRTC or Epic.', 'Servidor Photon lleno ($1/$2 MAX) — 2 plazas reservadas para WebRTC. Elige WebRTC o Epic.'],
     [/^Идёт сетевая игра · комната (\d+)$/, 'Netplay active · room $1', 'Partida en red · sala $1'],
     [/^Вы вошли в комнату (\d+)$/, 'You joined room $1', 'Entraste en la sala $1'],
