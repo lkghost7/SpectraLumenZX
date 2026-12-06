@@ -18,10 +18,10 @@
   // photon — всё через Photon; ip — свой сервер у хоста, гость вводит адрес.
   const MODES = [
     { k: 'rtc', t: 'WebRTC', s: 'напрямую', n: 'Прямое соединение между игроками. Минимальный пинг, но может не сработать из-за настроек сети.' },
+    { k: 'epic', t: 'Epic', s: 'P2P / ретранслятор', n: 'Прямая связь, а при проблемах — запасной сервер Epic. Аккаунт не нужен.' },
     { k: 'photon', t: 'Photon', s: 'через сервер', n: 'Всё идёт через европейский сервер. Стабильный вариант, если напрямую подключиться не выходит.' },
     { k: 'ip', t: 'По IP', s: 'свой сервер', n: 'Подключение по IP-адресу хоста. Нужны «белый» IP и открытый порт.' },
-    { k: 'steam', t: 'Steam', s: 'позже', off: 'Скоро появится.' },
-    { k: 'epic', t: 'Epic', s: 'P2P / ретранслятор', n: 'Прямая связь, а при проблемах — запасной сервер Epic. Аккаунт не нужен.' }
+    { k: 'steam', t: 'Steam', s: 'позже', off: 'Скоро появится.' }
   ];
   const IP_PORT = 47800;
   const lsGet = (k, d) => { try { return localStorage.getItem(k) || d; } catch (e) { return d; } };
@@ -208,8 +208,15 @@
   let hubOff = lsGet('zx.huboff', '0') === '1';
   let hubWs = null, hubHb = 0, hubJoined = false, hubMembers = [], hubLog = [], hubLastStatusKey = '';
   let hubEl = null, hubList = null, hubInp = null, hubSendBtn = null, hubClrBtn = null, hubOnlineTxt = null, hubPop = null, hubToggleBtn = null, hubVeilTxt = null;
-  const HUB_COLORS_DARK = ['#ff7a7a', '#4be38e', '#7cc4ff', '#d094ff', '#ffbe5c', '#5ce6d0', '#ff8ed4'];
-  const HUB_COLORS_LIGHT = ['#b32626', '#106e3f', '#0a5ca8', '#6b2fa8', '#995700', '#0a6e66', '#9e266d'];
+  const NICK_COLOR_CNT = 10;
+  let nickColor = (() => { const v = parseInt(lsGet('zx.nickcolor', '0'), 10); return (v >= 0 && v < NICK_COLOR_CNT) ? v : 0; })();
+  let clrPop = null;
+  const nickColorIdx = (puid, name, explicit) => {
+    if (explicit !== undefined && explicit !== null && explicit >= 0 && explicit < NICK_COLOR_CNT) return explicit | 0;
+    const s = String(puid || name || 'x');
+    let h = 0; for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0;
+    return h % NICK_COLOR_CNT;
+  };
   let hud = null, hudTxt = null, hudAt = 0, askBox = null, hudKind = null, hudPing = null, pings = [], pingShown = 0;
   let reconn = 0, reconnTry = 0, peerAway = 0, needAt = 0;   // переподключение, «второй выпал», запрос пропавших нажатий
   // mode: '' — всё хорошо; 'down' — связь потеряна, сами вернуться не смогли; 'redo' — перезаходим заново
@@ -812,7 +819,7 @@
     else if (c === EV.OVER) { if (started && (d.n | 0) === gen) gameOver(false); }
     else if (c === EV.CHAT) {
       if (!d || typeof d.t !== 'string') return;
-      chatAdd({ n: String(d.n || 'Игрок').slice(0, 24), c: Math.min(2, Math.max(0, d.c | 0)), t: d.t.slice(0, 200) });
+      chatAdd({ n: String(d.n || 'Игрок').slice(0, 24), c: Math.min(2, Math.max(0, d.c | 0)), nc: d.nc, t: d.t.slice(0, 200) });
     }
     else if (c === EV.PAUSE) {
       if (!started || (d.n | 0) !== gen) return;
@@ -902,7 +909,8 @@
     if (m.sys) d.textContent = m.sys;
     else {
       const b = el('b', '', String(m.n || 'Игрок') + ': ');
-      b.style.color = CHAT_COLORS[m.c | 0] || CHAT_COLORS[2];
+      if (m.nc !== undefined && m.nc !== null && m.nc >= 0 && m.nc < NICK_COLOR_CNT) b.dataset.nc = String(m.nc | 0);
+      else b.style.color = CHAT_COLORS[m.c | 0] || CHAT_COLORS[2];
       d.appendChild(b); d.appendChild(document.createTextNode(String(m.t)));
     }
     return d;
@@ -923,7 +931,7 @@
     const t = chatInp.value.replace(/\s+/g, ' ').trim().slice(0, 200);
     if (!t || !inRoom()) return;
     chatInp.value = '';
-    const m = { n: nick, c: myRole(), t };
+    const m = { n: nick, c: myRole(), nc: nickColor, t };
     send(EV.CHAT, { ...m, g: gen });
     chatAdd(m);
   }
@@ -962,24 +970,23 @@
   function chatReset() { chatLog = []; if (chatList) chatList.innerHTML = ''; if (chatInp) chatInp.value = ''; }
 
   // ---------- общий хаб-чат и онлайн-статусы (через EOS) ----------
-  function hubColor(puid, name) {
-    const dark = (document.documentElement.dataset.mode || 'dark') === 'dark';
-    const pal = dark ? HUB_COLORS_DARK : HUB_COLORS_LIGHT;
-    const s = String(puid || name || 'x');
-    let h = 0; for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0;
-    return pal[h % pal.length];
+  function hubMemberColor(puid, name, explicit) {
+    if (explicit !== undefined && explicit !== null) return nickColorIdx(puid, name, explicit);
+    const u = puid ? hubMembers.find(x => x.puid === puid) : null;
+    const sc = u && u.st && u.st.c;
+    return nickColorIdx(puid, name, sc);
   }
   function hubMyStatus() {
     if (started && pick) {
       let opp = '';
       if (P3()) opp = roster.map(x => x.n).filter(Boolean).join(', ');
       else if (peer.here && peer.nick) opp = peer.nick;
-      return { s: 'play', g: pick.t, p: opp, m: netMode };
+      return { s: 'play', g: pick.t, p: opp, m: netMode, c: nickColor };
     }
     if ((st === 'lobby' || st === 'ready') && pick) {
-      return { s: 'wait', g: pick.t, p: peer.here && peer.nick ? peer.nick : '', m: netMode };
+      return { s: 'wait', g: pick.t, p: peer.here && peer.nick ? peer.nick : '', m: netMode, c: nickColor };
     }
-    return { s: 'idle' };
+    return { s: 'idle', c: nickColor };
   }
   function hubSendWs(o) {
     if (!hubWs || hubWs.readyState !== 1) return false;
@@ -1049,7 +1056,7 @@
   function hubLine(m) {
     const d = el('div', 'chatMsg');
     const b = el('b', '', String(m.n || 'Игрок') + ': ');
-    b.style.color = hubColor(m.puid, m.n);
+    b.dataset.nc = String(hubMemberColor(m.puid, m.n, m.nc));
     d.appendChild(b); d.appendChild(document.createTextNode(String(m.t)));
     return d;
   }
@@ -1069,7 +1076,7 @@
     hubInp.value = '';
     const nn = nick || makeNick();
     if (!hubSendWs({ op: 'hub_msg', nick: nn, t })) { hubEnsure(); return; }
-    hubAddMsg({ puid: eosInfo && eosInfo.puid || 'me', n: nn, t });
+    hubAddMsg({ puid: eosInfo && eosInfo.puid || 'me', n: nn, nc: nickColor, t });
   }
   function hubSetOff(off) {
     hubOff = !!off;
@@ -1100,7 +1107,7 @@
       } else if (s.s === 'wait' && s.g) {
         waiting.push({ name: nm, game: s.g });
       } else {
-        idle.push({ name: nm, me: !!u.me });
+        idle.push({ name: nm, me: !!u.me, nc: nickColorIdx(u.puid, nm, s.c) });
       }
     }
     if (playing.length) {
@@ -1123,9 +1130,13 @@
     }
     hubPop.appendChild(el('div', 'hubPopSec', 'В сети'));
     const chips = el('div', 'hubPopNames');
-    const allNames = idle.length ? idle : (!playing.length && !waiting.length ? [{ name: nick || 'Вы', me: true }] : []);
+    const allNames = idle.length ? idle : (!playing.length && !waiting.length ? [{ name: nick || 'Вы', me: true, nc: nickColor }] : []);
     if (allNames.length) {
-      for (const u of allNames) chips.appendChild(el('span', 'hubPopChip' + (u.me ? ' me' : ''), u.name));
+      for (const u of allNames) {
+        const ch = el('span', 'hubPopChip' + (u.me ? ' me' : ''), u.name);
+        ch.dataset.nc = String(u.nc);
+        chips.appendChild(ch);
+      }
       hubPop.appendChild(chips);
     } else {
       hubPop.appendChild(el('div', 'note', 'Все игроки сейчас в играх'));
@@ -1600,6 +1611,7 @@
   // Esc и крестик окна: шаг назад. Пароль → список; комната → список; список → «Выйти из игры по сети?».
   function back() {
     if (asking()) { hideAsk(); return; }
+    if (clrPop && clrPop.classList.contains('show')) { closeClrPop(); return; }
     if (modeMenu && modeMenu.classList.contains('show')) { closeModeMenu(); return; }
     if (st === 'pick' && catalogQuery && document.activeElement && document.activeElement.id === 'netSearch') {
       catalogQuery = '';
@@ -1771,24 +1783,35 @@
     const card = el('div', 'card');
     const head = document.createElement('header');
     head.appendChild(el('h2', '', 'Игра по сети'));
-    const nb = el('label', 'netNickBox'); nb.id = 'netNickBox'; nb.title = 'Ваше имя в сетевой игре';
-    nb.appendChild(el('span', '', 'Имя'));
+    const nw = el('div', 'netNickWrap');
+    const nb = el('div', 'netNickBox'); nb.id = 'netNickBox'; nb.title = 'Ваше имя в сетевой игре';
+    const cb = el('button', 'netNickClrBtn'); cb.id = 'netNickClrBtn'; cb.type = 'button'; cb.title = 'Выбрать цвет ника в чате';
+    const dot = el('i'); dot.id = 'netNickDot'; dot.dataset.nc = String(nickColor);
+    cb.appendChild(dot); cb.appendChild(el('span', '', 'Имя'));
+    cb.addEventListener('pointerdown', e => e.stopPropagation());
+    cb.onclick = e => { e.stopPropagation(); toggleClrPop(); };
+    nb.appendChild(cb);
     const nk = el('input'); nk.id = 'netNickInp'; nk.type = 'text'; nk.maxLength = 20;
     nk.placeholder = 'Игрок'; nk.autocomplete = 'off'; nk.spellcheck = false;
     nk.oninput = () => {
       const v = nk.value.slice(0, 20).trim();
       nick = v || makeNick();
       if (v) saveNick();
+      updClrPrev();
     };
     nk.onblur = () => {
       const v = nk.value.slice(0, 20).trim();
       nick = v || makeNick();
       saveNick();
       nk.value = nick;
+      hubPushStatus(false);
     };
     nk.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); nk.blur(); } };
     nb.appendChild(nk);
-    head.appendChild(nb);
+    clrPop = el('div', 'netClrPop'); clrPop.id = 'netClrPop';
+    clrPop.addEventListener('pointerdown', e => e.stopPropagation());
+    nw.appendChild(nb); nw.appendChild(clrPop);
+    head.appendChild(nw);
     head.appendChild(el('div', 'sp'));
     const mb = el('button', 'netModeBtn'); mb.id = 'netModeBtn';                  // способ связи
     mb.onclick = e => { e.stopPropagation(); toggleModeMenu(); };
@@ -1810,6 +1833,41 @@
     document.body.appendChild(box);
   }
 
+  function closeClrPop() { if (clrPop) clrPop.classList.remove('show'); }
+  function updClrPrev() {
+    const p = $('#netClrPrev'); if (p) { p.textContent = nick || makeNick(); p.dataset.nc = String(nickColor); }
+    const d = $('#netNickDot'); if (d) d.dataset.nc = String(nickColor);
+    const nk = $('#netNickInp'); if (nk) nk.dataset.nc = String(nickColor);
+  }
+  function setNickColor(idx) {
+    nickColor = Math.max(0, Math.min(NICK_COLOR_CNT - 1, idx | 0));
+    lsSet('zx.nickcolor', String(nickColor));
+    updClrPrev();
+    closeClrPop();
+    hubPushStatus(true);
+    hubRenderPop();
+  }
+  function toggleClrPop() {
+    if (!clrPop) return;
+    if (clrPop.classList.contains('show')) { closeClrPop(); return; }
+    closeModeMenu();
+    clrPop.innerHTML = '';
+    const hd = el('div', 'netClrHead');
+    hd.appendChild(el('span', '', 'Цвет ника'));
+    const pv = el('span', 'netClrPrev', nick || makeNick()); pv.id = 'netClrPrev'; pv.dataset.nc = String(nickColor);
+    hd.appendChild(pv);
+    clrPop.appendChild(hd);
+    const grid = el('div', 'netClrGrid');
+    for (let i = 0; i < NICK_COLOR_CNT; i++) {
+      const sw = el('button', 'netClrSw' + (i === nickColor ? ' on' : ''));
+      sw.type = 'button'; sw.dataset.nc = String(i);
+      sw.onclick = e => { e.stopPropagation(); setNickColor(i); };
+      grid.appendChild(sw);
+    }
+    clrPop.appendChild(grid);
+    clrPop.classList.add('show');
+  }
+
   function nickUpd() {
     const nb = $('#netNickBox'), nk = $('#netNickInp');
     if (!nb || !nk) return;
@@ -1819,6 +1877,7 @@
     nk.disabled = lock;
     nb.title = lock ? 'Имя можно сменить, выйдя из комнаты' : 'Ваше имя в сетевой игре';
     if (document.activeElement !== nk) nk.value = nick;
+    updClrPrev();
   }
 
   function fillGames() {
@@ -2270,7 +2329,7 @@
     modeMenu.classList.add('show');
   }
   function closeModeMenu() { if (modeMenu) modeMenu.classList.remove('show'); }
-  addEventListener('pointerdown', () => closeModeMenu());
+  addEventListener('pointerdown', () => { closeModeMenu(); closeClrPop(); });
   function setMode(k) {
     closeModeMenu();
     if (k === netMode) return;
@@ -2386,7 +2445,7 @@
   function open() { if (api().unlockMouse) api().unlockMouse(); if (!nick) nick = makeNick(); render(); box.classList.add('show'); if (st === 'pick') refreshRooms(); if (!hubOff) hubEnsure(); }
   function close() {
     if (box) box.classList.remove('show');
-    closeModeMenu(); peekDrop();
+    closeModeMenu(); closeClrPop(); peekDrop();
     if (!inRoom() && !started) { hubDisconnect(); dropClient(); rooms = []; netStatus(); }
   }
   const isOpen = () => !!box && box.classList.contains('show');

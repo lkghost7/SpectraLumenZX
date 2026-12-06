@@ -507,6 +507,8 @@
     'Ждут в комнате': ['Waiting in room', 'Esperando en sala'],
     'В сети': ['Online', 'En línea'],
     'Все игроки сейчас в играх': ['All players are currently in games', 'Todos los jugadores están jugando'],
+    'Цвет ника': ['Nickname color', 'Color del apodo'],
+    'Выбрать цвет ника в чате': ['Choose chat nickname color', 'Elegir color del apodo en el chat'],
     'Epic Online Services: комнаты и прямое соединение с запасным ретранслятором Epic (аккаунт Epic не нужен).': [
       'Epic Online Services: lobbies and direct P2P with automatic Epic relay fallback (no Epic account needed).',
       'Epic Online Services: salas y P2P directo con repetidor automático de Epic (sin cuenta de Epic).'
