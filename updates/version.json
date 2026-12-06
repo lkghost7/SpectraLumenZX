@@ -1,12 +1,12 @@
 {
-  "version": "0.95",
+  "version": "0.96",
   "min_exe": "0.93",
-  "bundle_url": "https://raw.githubusercontent.com/lkghost7/SpectraLumenZX/v0.95/updates/bundle.json.gz",
+  "bundle_url": "https://raw.githubusercontent.com/lkghost7/SpectraLumenZX/v0.96/updates/bundle.json.gz",
   "bundle_fallback_url": "https://raw.githubusercontent.com/lkghost7/SpectraLumenZX/main/updates/bundle.json.gz",
-  "sha256": "eeb954360082625b7286bbb7c17fe1d9fc90c21904d20ef5d01ee205b8b070db",
-  "size": 430023,
-  "notes": "Выбор цвета ника (10 контрастных вариантов под тёмные, светлые и тёплые темы с синхронизацией в чате) и Epic на №2 в списке способов связи",
+  "sha256": "6220296be0eeb5786d252ba5c23b4f10f669a91a1f6cac3b5de6d863eec397fe",
+  "size": 430042,
+  "notes": "Убран лишний скроллбар между списком игр и общим чатом в окне «Игра по сети»",
   "feedback_url": "https://slzx-feedback.lkghost7.workers.dev",
   "exe_url": "https://github.com/lkghost7/SpectraLumenZX/releases/latest/download/SpectraLumenZX.exe",
-  "updated_at": "2026-12-06T19:23:21Z"
+  "updated_at": "2026-12-06T19:30:03Z"
 }

@@ -290,10 +290,10 @@ input[type=range]::-moz-range-thumb{width:14px;height:14px;border:0;border-radiu
 .netRooms{display:flex;flex-direction:column;gap:6px;margin:6px 0}
 /* В низком окне можно прокрутить окно до списка комнат. */
 #netSheet .card{min-height:0}
-#netBody.pick{display:flex;flex-direction:column;min-height:0;flex:1 1 auto}
+#netBody.pick{display:flex;flex-direction:column;min-height:0;flex:1 1 auto;overflow:hidden;padding-bottom:12px}
 #netBody.pick>*{flex:none}
-#netBody.pick .netGrid{height:clamp(132px,34vh,300px);max-height:clamp(132px,34vh,300px)}
-#netBody.pick .netRooms{flex:1 1 auto;min-height:110px;overflow-y:auto;padding-right:4px}
+#netBody.pick .netGrid{flex:1 1 260px;min-height:110px;max-height:none;height:auto}
+#netBody.pick .netRooms{flex:0 1 124px;min-height:60px;overflow-y:auto;padding-right:4px}
 .netRoomsHead{display:flex;align-items:center;justify-content:space-between;gap:10px}
 .netRoomsHead .ib{padding:4px 12px;min-height:0}
 .netKeysLine{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:4px 0 8px;font-size:13px;color:var(--ink2)}
