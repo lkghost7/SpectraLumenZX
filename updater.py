@@ -305,16 +305,39 @@ def apply_exe(exe_path, manifest):
         '  set /a MTRIES+=1\r\n'
         '  if %MTRIES% LSS 20 (timeout /t 1 /nobreak >NUL & goto mv)\r\n'
         ')\r\n'
+        'set "_PYI_APPLICATION_HOME_DIR="\r\n'
+        'set "_PYI_ARCHIVE_FILE="\r\n'
+        'set "_PYI_PARENT_PROCESS_LEVEL="\r\n'
+        'set "_PYI_SPLASH_IPC="\r\n'
+        'set "_MEIPASS2="\r\n'
+        'set "PYTHONHOME="\r\n'
+        'set "PYTHONPATH="\r\n'
         'start "" "%DST%"\r\n'
         'del "%~f0"\r\n'
     )
     bat.write_text(script, encoding='cp1251', errors='replace')
+    # Очищаем переменные среды PyInstaller 6 (_PYI_*, _MEI*), иначе перезапущенный --onefile exe
+    # пытается загрузить python3xx.dll из удалённой _MEI-папки старого процесса.
+    clean_env = {
+        k: v for k, v in os.environ.items()
+        if not k.upper().startswith(('_PYI_', '_MEI'))
+        and k.upper() not in ('PYTHONHOME', 'PYTHONPATH', 'TCL_LIBRARY', 'TK_LIBRARY')
+    }
+    meipass = getattr(sys, '_MEIPASS', '') or ''
+    for pk in list(clean_env.keys()):
+        if pk.upper() == 'PATH':
+            parts = [p for p in clean_env[pk].split(os.pathsep)
+                     if p and (not meipass or p.rstrip('\\/').lower() != meipass.rstrip('\\/').lower())
+                     and '\\_mei' not in p.lower() and '/_mei' not in p.lower()]
+            clean_env[pk] = os.pathsep.join(parts)
     # CREATE_NO_WINDOW (0x08000000) | CREATE_BREAKAWAY_FROM_JOB (0x01000000) | CREATE_NEW_PROCESS_GROUP (0x00000200)
     # Отцепляем cmd.exe от Job Object, иначе при закрытии окна Windows убьёт его до замены exe.
     try:
-        subprocess.Popen(['cmd.exe', '/c', str(bat)], creationflags=0x08000000 | 0x01000000 | 0x00000200, close_fds=True)
+        subprocess.Popen(['cmd.exe', '/c', str(bat)], env=clean_env,
+                         creationflags=0x08000000 | 0x01000000 | 0x00000200, close_fds=True)
     except OSError:
-        subprocess.Popen(['cmd.exe', '/c', str(bat)], creationflags=0x08000000 | 0x00000200, close_fds=True)
+        subprocess.Popen(['cmd.exe', '/c', str(bat)], env=clean_env,
+                         creationflags=0x08000000 | 0x00000200, close_fds=True)
     return {'ok': True, 'mode': 'exe', 'version': remote}
 
 
