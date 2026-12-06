@@ -1138,7 +1138,7 @@
     unstage();
     loadGame(G3pre() ? np : 2, true);
     api().netCpu(pick && pick.plus ? 1 : startK);      // после загрузки: загрузка игры сбрасывает частоту на 3.5 МГц
-    if (pick && pick.id === 'plus_raven' && api().getRavenMouse && api().getRavenMouse()) {
+    if (pick && pick.id === 'plus_raven') {
       api().toast('Мышка включена: нажмите на экран игры · Esc — пауза и курсор');
     }
     frame = 0; mine = []; mine.hashAt = []; theirs = []; stalls = 0; desync = false; acc = 0;
@@ -1772,14 +1772,6 @@
           il.appendChild(ic); il.appendChild(el('span', '', 'Бесконечные жизни'));
           cb.appendChild(il);
         }
-        if (pick && pick.id === 'plus_raven' && api().getRavenMouse) {
-          const ml = el('label', 'netInfChk');
-          ml.title = 'Управление обычной мышью ПК (ЛКМ и ПКМ). Esc — пауза и возврат курсора.';
-          const mc = el('input'); mc.type = 'checkbox'; mc.checked = api().getRavenMouse();
-          mc.onchange = () => api().setRavenMouse(mc.checked);
-          ml.appendChild(mc); ml.appendChild(el('span', '', 'Мышка'));
-          cb.appendChild(ml);
-        }
         acts.appendChild(cb);
         body.appendChild(acts);
         if (!there) body.appendChild(el('div', 'note', 'Ждём второго игрока — кнопка загорится, когда он войдёт.'));
@@ -1798,14 +1790,6 @@
         }
         if (hasInf(pick)) {
           cb.appendChild(el('div', 'netInfState' + (hostInf ? ' on' : ''), hostInf ? 'Бесконечные жизни: вкл' : 'Бесконечные жизни: выкл'));
-        }
-        if (pick && pick.id === 'plus_raven' && api().getRavenMouse) {
-          const ml = el('label', 'netInfChk');
-          ml.title = 'Управление обычной мышью ПК (ЛКМ и ПКМ). Esc — пауза и возврат курсора.';
-          const mc = el('input'); mc.type = 'checkbox'; mc.checked = api().getRavenMouse();
-          mc.onchange = () => api().setRavenMouse(mc.checked);
-          ml.appendChild(mc); ml.appendChild(el('span', '', 'Мышка'));
-          cb.appendChild(ml);
         }
         acts.appendChild(cb);
         body.appendChild(acts);
