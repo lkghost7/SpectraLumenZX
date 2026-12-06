@@ -374,6 +374,15 @@
       'Mouse enabled: click the game screen · Esc — pause & cursor',
       'Ratón activado: haz clic en la pantalla · Esc — pausa y cursor'
     ],
+    'Kempston Mouse активна: нажмите на экран для захвата мыши · Esc — вернуть курсор': [
+      'Kempston Mouse active: click the game screen to capture · Esc — release cursor',
+      'Kempston Mouse activo: haz clic en la pantalla para capturar · Esc — liberar cursor'
+    ],
+    'Kempston Mouse выключена': ['Kempston Mouse disabled', 'Kempston Mouse desactivado'],
+    'Захват мыши ПК для игр с поддержкой Kempston Mouse (включается автоматически при опросе игрой)': [
+      'Capture PC mouse for Kempston Mouse games (auto-enables when polled by a game)',
+      'Capturar ratón de PC para juegos con Kempston Mouse (se activa automáticamente)'
+    ],
     'пауза · нажмите на экран игры, чтобы вернуть мышь': [
       'paused · click the game screen to recapture mouse',
       'pausa · haz clic en el juego para recuperar el ratón'
@@ -531,6 +540,8 @@
   const R = [
     [/^ЦП: (.+)$/, 'CPU: $1', 'CPU: $1'],
     [/^фильтр: (.+)$/, 'filter: $1', 'filtro: $1'],
+    [/^клавиатура: (.+) \+ мышь$/, 'keyboard: $1 + mouse', 'teclado: $1 + ratón'],
+    [/^геймпад: (.+) \+ мышь$/, 'gamepad: $1 + mouse', 'mando: $1 + ratón'],
     [/^клавиатура: (.+)$/, 'keyboard: $1', 'teclado: $1'],
     [/^геймпад: (.+)$/, 'gamepad: $1', 'mando: $1'],
     [/^Управление: (.+)$/, 'Controls: $1', 'Controles: $1'],

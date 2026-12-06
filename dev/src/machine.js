@@ -142,10 +142,12 @@ function Spectrum(roms, rate) {
     wr: (a, v) => { if (wrHook !== null && a >= 0x4000 && a < 0x5B00) wrHook(a, v); wrp[a >> 14][a & 0x3FFF] = v; },
     inp: port => {
       if (cpu.dos && (port & 3) === 3) { const p = port & 0xFF; return beta.inp((p & 0x80) ? 4 : (p >> 5) & 3); }
-      if (zx.kempMouse) {
-        if (port === 0xFBDF) return zx.kempMouse.x;
-        if (port === 0xFFDF) return zx.kempMouse.y;
-        if (port === 0xFADF) return zx.kempMouse.buttons;
+      if ((port & 0x00FF) === 0xDF) {
+        zx.mouseReads++; zx.mouseFrame = zx.frameNo;
+        const km = zx.kempMouse;
+        if (!(port & 0x0100)) return km ? km.buttons : 0xFF;
+        if ((port & 0x0500) === 0x0100) return km ? km.x : 128;
+        if ((port & 0x0500) === 0x0500) return km ? km.y : 96;
       }
       if (!(port & 1)) {
         let v = 0x1F; const hi = port >> 8, sel = ~hi & 255;
@@ -234,7 +236,7 @@ function Spectrum(roms, rate) {
     zx.setModel(model, pent); cpu.dos = false; cpu.beta = false; zx.slt = null; if (beta) { beta.reset(); beta.disk = null; beta.diskB = null; }
     zx.idleEarHigh = false; zx.stuck = false; zx.beep1x = false; zx.beep1xBase = 0; zx.beep1xReal = 0;
     zx.frameBase = 0; zx.frameNo = 0; ldT = 0; ldB = 0; zx.ldCount = 0;
-    zx.rowReads.fill(0); zx.kempReads = 0; zx.multiReads = 0; sCarry = 0; beepT = 0;
+    zx.rowReads.fill(0); zx.kempReads = 0; zx.multiReads = 0; zx.mouseReads = 0; zx.mouseFrame = -9999; sCarry = 0; beepT = 0;
     rom48 = roms.r48; rom0 = roms.r128.subarray(0, 16384); rom1 = roms.r128.subarray(16384, 32768);
     for (const p of ram) p.fill(0);
     zx.setCpu(zx.wantCpu || 1); ramMask = (zx.wantRam >= 512 && model === 128) ? 31 : (zx.wantRam >= 256 && model === 128) ? 15 : 7; zx.ramKb = (ramMask + 1) * 16;

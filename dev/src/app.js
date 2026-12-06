@@ -410,9 +410,10 @@
   addEventListener('gamepaddisconnected', e => { if (e.gamepad) { deadPads.add(e.gamepad.index); seenPads.delete(e.gamepad.index + e.gamepad.id); } toast('Геймпад отключён'); padSig = '?'; pollPads(); updatePadChip(); });
   const schemeName = s => SCHEMES[s] ? SCHEMES[s].n : 'своя';
   function updatePadChip() {
-    $('#cPad').classList.toggle('live', !!padName);
+    $('#cPad').classList.toggle('live', !!padName || kempMouseMode || (isRavenAny() && ravenMouse));
     const net = window.ZXNet && ZXNet.active();
-    $('#padTxt').textContent = (padName ? 'геймпад: ' : 'клавиатура: ') + (net ? 'Kempston · сеть' : schemeName(padName ? cfg.pad.scheme : cfg.kb.scheme));
+    const mTag = !net && (kempMouseMode || (isRavenAny() && ravenMouse)) ? ' + мышь' : '';
+    $('#padTxt').textContent = (padName ? 'геймпад: ' : 'клавиатура: ') + (net ? 'Kempston · сеть' : schemeName(padName ? cfg.pad.scheme : cfg.kb.scheme) + mTag);
     ctlHint();
   }
   let capHint = null, pendKey = null;
@@ -661,6 +662,7 @@
     if (!loadedSnap && current && isTape(current.fmt) && tape.ended && !tape.playing && ++afterLoad > 25) loadedSnap = { zx: zx.saveState(), tape: tape.getState() };
     if (zx.sound && !(window.ZXNet && ZXNet.active()) && ++histN % 5 === 0) { hist.push({ zx: zx.saveState(), tape: tape.getState() }); if (hist.length > 300) hist.shift(); }   // history for rewind (not while loading or in netplay)
     if (cfg.ctl === 'new' && ++seenFrames >= 25) { seenFrames = 0; autoDetect(); }
+    syncKempMouse();
   }
   // Обычно кадры идут от requestAnimationFrame. Свёрнутое окно его не получает вовсе — в сетевой игре
   // это остановило бы и второго игрока, поэтому там же подстраховывает таймер.
@@ -728,7 +730,7 @@
   const coreName = () => (zx.model === 48 ? 'ZX Spectrum 48K' : zx.pent ? 'Pentagon 128' : 'ZX Spectrum 128K') + (zx.hasDisk() ? ' · TR-DOS' : '') + coreNote;
   function coreChip() { const cm = $('#cModel'); cm.classList.toggle('live', powered); cm.lastElementChild.textContent = powered ? coreName() + (paused ? ' · пауза' : '') : 'выключен'; renderBar(); }
   function power(on) {
-    if (!on) rvUnlock(true);
+    if (!on) { rvUnlock(true); kempMouseMode = false; kempMouseForce = false; kempMouseMuted = false; kempMouseHinted = false; }
     powered = on; paused = false; app.classList.toggle('off', !on);
     if (on) { const n = $('#netMsg'); if (n) n.style.display = 'none'; } hist.length = 0; histN = 0;
     autoS = 'qaop'; autoKemp = false; candS = ''; zx.rowReads.fill(0); zx.kempReads = 0;
@@ -739,6 +741,7 @@
   const isTape = f => f === 'tap' || f === 'tzx' || f === 'csw';
   function startGame(name, fmt, data) {
     plusOff();
+    rvUnlock(true); kempMouseMode = false; kempMouseForce = false; kempMouseMuted = false; kempMouseHinted = false;
     quick = null; coreNote = ''; loadedSnap = null; afterLoad = 0; tapeMode();
     if (cfg.cpu !== 1) { setCpu(1); toast('Частота процессора сброшена на 3.5 МГц'); }   // разгон мог подвесить загрузку
     const m = cfg.model;
@@ -798,8 +801,33 @@
   }
   const isRavenAny = () => !!(current && current.plus && current.plus.id === 'raven');
   const isRaven1P = () => !!(isRavenAny() && current.plusMode !== 'net' && current.plusMode !== 'two');
-  const ravenMouseOn = () => ravenMouse && powered && isRavenAny() && !sheetOpen() && !pickerOpen() && !plusWinOpen()
+  // Универсальная Kempston Mouse (порты 0xFADF / 0xFBDF / 0xFFDF) для любых игр Спектрума:
+  // включается автоматически, как только игра начинает опрашивать мышь, или вручную через меню управления.
+  let kempMouseMode = false, kempMouseForce = false, kempMouseMuted = false, kempMouseHinted = false;
+  const isKempMouseLocal = () => isRaven1P() || (!isRavenAny() && !(window.ZXNet && ZXNet.active()) && kempMouseMode);
+  const ravenMouseOn = () => powered && ((isRavenAny() && ravenMouse) || (!isRavenAny() && !(window.ZXNet && ZXNet.active()) && kempMouseMode))
+    && !sheetOpen() && !pickerOpen() && !plusWinOpen()
     && !(window.ZXCat && ZXCat.isOpen()) && !(window.ZXNet && ZXNet.isOpen());
+  function syncKempMouse() {
+    if (!powered || isRavenAny() || (window.ZXNet && ZXNet.active())) {
+      if (kempMouseMode) { kempMouseMode = false; updatePadChip(); }
+      return;
+    }
+    const polled = zx.mouseReads >= 6 && (zx.frameNo - zx.mouseFrame) <= 30;
+    const active = !kempMouseMuted && (kempMouseForce || polled);
+    if (active === kempMouseMode) return;
+    kempMouseMode = active;
+    if (kempMouseMode) {
+      if (!zx.kempMouse) zx.kempMouse = { x: 128, y: 96, buttons: 0xFF };
+      if (!kempMouseHinted) {
+        kempMouseHinted = true;
+        toast('Kempston Mouse активна: нажмите на экран для захвата мыши · Esc — вернуть курсор');
+      }
+    } else {
+      rvUnlock(true);
+    }
+    updatePadChip();
+  }
   let rvLocked = false, rvUnlockSelf = false, rvEscAt = 0, rvMxAcc = 0, rvMyAcc = 0, rvBtn = 0;
   let rvNetDx = 0, rvNetDy = 0, rvNetLmb = 0, rvNetRmb = 0;
   function rvLock() {
@@ -821,7 +849,7 @@
     if (rvLocked && !locked) {
       rvLocked = false; rvBtn = 0; rvNetLmb = 0; rvNetRmb = 0; rvMxAcc = 0; rvMyAcc = 0;
       if (zx.kempMouse) zx.kempMouse.buttons = 0xFF;
-      if (!rvUnlockSelf && ravenMouse && powered && isRavenAny()) {
+      if (!rvUnlockSelf && powered && ((isRavenAny() && ravenMouse) || (!isRavenAny() && kempMouseMode))) {
         rvEscAt = performance.now();
         if (window.ZXNet && ZXNet.active()) {
           if (ZXNet.pauseFromMouse) ZXNet.pauseFromMouse();
@@ -839,27 +867,32 @@
     if (!ravenMouseOn()) return;
     if (window.ZXNet && ZXNet.active()) {
       if (ZXNet.isPaused && ZXNet.isPaused()) {
-        e.preventDefault(); ZXNet.resumeFromMouse(); rvLock(); return;
+        if (e.button === 0) { e.preventDefault(); ZXNet.resumeFromMouse(); rvLock(); }
+        return;
       }
     } else if (paused) {
-      e.preventDefault(); togglePause(); rvLock(); return;
+      if (e.button === 0) { e.preventDefault(); togglePause(); rvLock(); }
+      return;
     }
     if (document.pointerLockElement !== canvas) {
-      e.preventDefault(); rvLock(); return;
+      if (e.button === 0) { e.preventDefault(); rvLock(); }
+      return;
     }
     e.preventDefault();
-    // Kempston Mouse (0xFADF): бит 0 = правая кнопка, бит 1 = левая кнопка (активный 0).
+    // Kempston Mouse (0xFADF): бит 0 = правая кнопка, бит 1 = левая кнопка, бит 2 = средняя (активный 0).
     if (e.button === 0) { rvBtn |= 2; rvNetLmb = 1; }
     else if (e.button === 2) { rvBtn |= 1; rvNetRmb = 1; }
-    if (isRaven1P()) {
-      if (!zx.kempMouse) zx.kempMouse = { x: 128, y: 128, buttons: 0xFF };
+    else if (e.button === 1) { rvBtn |= 4; }
+    if (isKempMouseLocal()) {
+      if (!zx.kempMouse) zx.kempMouse = { x: 128, y: 96, buttons: 0xFF };
       zx.kempMouse.buttons = (~rvBtn) & 0xFF;
     }
   });
   addEventListener('mouseup', e => {
     if (e.button === 0) { rvBtn &= ~2; rvNetLmb = 0; }
     else if (e.button === 2) { rvBtn &= ~1; rvNetRmb = 0; }
-    if (isRaven1P() && zx.kempMouse) zx.kempMouse.buttons = (~rvBtn) & 0xFF;
+    else if (e.button === 1) { rvBtn &= ~4; }
+    if (isKempMouseLocal() && zx.kempMouse) zx.kempMouse.buttons = (~rvBtn) & 0xFF;
   });
   addEventListener('mousemove', e => {
     if (document.pointerLockElement !== canvas || !ravenMouseOn()) return;
@@ -869,8 +902,8 @@
     const dx = Math.trunc(rvMxAcc), dy = Math.trunc(rvMyAcc);
     rvMxAcc -= dx; rvMyAcc -= dy;
     if (!dx && !dy) return;
-    if (isRaven1P()) {
-      if (!zx.kempMouse) zx.kempMouse = { x: 128, y: 128, buttons: 0xFF };
+    if (isKempMouseLocal()) {
+      if (!zx.kempMouse) zx.kempMouse = { x: 128, y: 96, buttons: 0xFF };
       zx.kempMouse.x = (zx.kempMouse.x + dx) & 255;
       zx.kempMouse.y = (zx.kempMouse.y - dy) & 255;
     } else {
@@ -878,7 +911,7 @@
       rvNetDy = Math.max(-127, Math.min(127, rvNetDy + dy));
     }
   });
-  canvas.addEventListener('contextmenu', e => { if (isRavenAny() && ravenMouse) { e.preventDefault(); e.stopPropagation(); } });
+  canvas.addEventListener('contextmenu', e => { if (document.pointerLockElement === canvas || (isRavenAny() && ravenMouse)) { e.preventDefault(); e.stopPropagation(); } });
   addEventListener('blur', () => { if (rvLocked) rvUnlock(true); });
   function ravenTick() {
     if (!isRaven1P()) return;
@@ -1416,6 +1449,24 @@
     }
     m.appendChild(el('div', 'cap', padName ? 'Тип управления · геймпад' : 'Тип управления · клавиатура'));
     for (const sName in SCHEMES) { const b = el('button', 'it' + (cfg[dev].scheme === sName ? ' on' : ''), SCHEMES[sName].n); b.onclick = () => { hideMenus(); applyScheme(dev, sName); if (sheetOpen()) renderSheet(); }; m.appendChild(b); }
+    m.appendChild(el('hr'));
+    const kmOn = isRavenAny() ? ravenMouse : kempMouseMode;
+    const kb = el('button', 'it' + (kmOn ? ' on' : ''), 'Kempston Mouse');
+    kb.title = 'Захват мыши ПК для игр с поддержкой Kempston Mouse (включается автоматически при опросе игрой)';
+    kb.onclick = () => {
+      hideMenus();
+      if (isRavenAny()) { setRavenMouse(!ravenMouse); updatePadChip(); return; }
+      if (kempMouseMode) {
+        kempMouseForce = false; kempMouseMuted = true; kempMouseMode = false; rvUnlock(true); updatePadChip();
+        toast('Kempston Mouse выключена');
+      } else {
+        kempMouseMuted = false; kempMouseForce = true; kempMouseMode = true;
+        if (!zx.kempMouse) zx.kempMouse = { x: 128, y: 96, buttons: 0xFF };
+        updatePadChip();
+        toast('Kempston Mouse активна: нажмите на экран для захвата мыши · Esc — вернуть курсор');
+      }
+    };
+    m.appendChild(kb);
     const r = $('#cPad').getBoundingClientRect(); placeMenu(m, r.left, r.top - 6, true);
   }
   $('#cPad').onclick = e => { e.stopPropagation(); const was = $('#mCtl').classList.contains('show'); hideMenus(); if (!was) ctlMenu(); };
