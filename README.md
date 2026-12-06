@@ -76,6 +76,16 @@ Open-source, free **ZX Spectrum 48K / 128K / Pentagon 128 (TR-DOS)** emulator wi
       <sub><b>Warm Theme Start Screen</b></sub>
     </td>
   </tr>
+  <tr>
+    <td align="center">
+      <img src="docs/screenshots/context-menu-themes.jpg" alt="Context Menu & Theme Switcher" /><br/>
+      <sub><b>Right-Click Menu &amp; 15 Built-in Themes</b></sub>
+    </td>
+    <td align="center">
+      <img src="docs/screenshots/theme-retro-collage.jpg" alt="Classic ZX Collage Theme" /><br/>
+      <sub><b>Classic ZX Spectrum Collage Theme</b></sub>
+    </td>
+  </tr>
 </table>
 
 ---
@@ -168,7 +178,7 @@ Drag and drop any file into the window (or press `Ctrl+O` / Right-Click → *Ope
 - **Filters:** None, Bilinear (adjustable), Lumen Vision, `Scale2x / 3x / 4x`, `xBR 2x`, plus custom shaders **Lumen Clear**, **Soft**, and **Silk**.
 - **CPU Overclocking:** Z80 clock from `3.5 MHz` (`×1`) to `7.0 MHz` (`×2`) in `0.05` steps (automatically resets to `3.5 MHz` when starting a new game).
 - **Frame Blending (Mesh / FPS):** Smooths motion on `>50 Hz` displays (disabled automatically with heavy filters).
-- **Themes & Toolbar:** 10 built-in themes in the right-click menu. Right-click the top bar to toggle icons, add up to 5 spacers, reorder via drag-and-drop, and lock the layout.
+- **Themes & Toolbar:** 15 built-in themes in the right-click menu. Right-click the top bar to toggle icons, add up to 5 spacers, reorder via drag-and-drop, and lock the layout.
 - **File Associations (Windows):** One-click setup in *Settings → Files* (per-user HKCU, no admin rights needed; `.zip` and `.rom` are left untouched).
 
 ---
