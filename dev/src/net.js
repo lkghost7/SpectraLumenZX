@@ -48,7 +48,7 @@
   // Свой roomVersion (PROTO + 2): несовместим со старыми v53/v54, но все 283 обычные игры остаются совместимыми.
   const PLUSNET = typeof PLUS_PROFILES === 'undefined' ? [] : PLUS_PROFILES.filter(p => p.coop).map(p => ({
     id: 'plus_' + p.id, t: p.title + ' Plus', n: p.year + ' · вдвоём, Plus: без тормозов и плавно', plus: p.id,
-    roomVersion: p.id === 'raven' ? PROTO + 6 : PROTO + 5,
+    roomVersion: (p.id === 'raven' || p.id === 'lode') ? PROTO + 6 : PROTO + 5,
     ic: (typeof PLUS_DATA !== 'undefined' && PLUS_DATA[p.id + '_pic']) || '' }));
   const gameById = id => NETGAMES.find(g => g.id === id) || PLUSNET.find(g => g.id === id);
   const roomVersion = game => (game.roomVersion ?? PROTO) * 100 + NET_REV;
@@ -67,6 +67,8 @@
     plus_nether: { a: 'kempston', b: 'sinclair1', alt: ['SPACE', 'M'], altLabel: 'подменю / выход / выстрел', over: peek => (peek(0xFD3A) === 0 || peek(0xFD42) === 0) && peek(0xFD60) >= 35 },
     // Чёрный Ворон Plus PvP: Хост — Люди (восток), Гость — Кунги (северо-запад, вместо ИИ). Раздельные камеры, туман и миникарта.
     plus_raven: { a: 'kempston', b: 'sinclair1', alt: ['SPACE', 'M'], altLabel: 'меню / стройка / отмена', over: peek => peek(0x7A66) > 0 && peek(0x7A65) >= 70 },
+    // Lode Runner 128K Plus вдвоём: первый — Kempston, второй — Sinclair 1. Общие жизни, ямы и золото.
+    plus_lode: { a: 'kempston', b: 'sinclair1', over: peek => peek(0x9186) === 0 },
     barbarian: { a: 'sinclair1', b: 'sinclair2', rawKeys: true },
     xecutor: { a: 'sinclair1', b: 'sinclair2', rawKeys: true, over: peek => peek(0xD733) === 82 },
     ikari: { a: 'kempston', b: 'sinclair1', rawKeys: true, alt: ['Z', 'M'], over: peek => [74, 26, 10].includes(peek(0xE53E)) },

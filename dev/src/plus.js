@@ -175,6 +175,30 @@ const PLUS_PROFILES = [
       altKey: 'M',
       block: []
     }
+  },
+  {
+    id: 'lode', title: 'Lode Runner 128K', year: '1984 · Brøderbund / Software Projects',
+    note: 'Плавные 60–240 Гц без рывков и наложения цветов, ровный темп с сохранением 128K AY-музыки и звуков, кооператив вдвоём (общие жизни, ямы и золото).',
+    file: 'LODE_128.SCL', fmt: 'scl',
+    boot: [500, ['SPACE', 8], 120, ['ENTER', 8], 180, ['SPACE', 8], 40, ['2', 8], 20],   // заставка → экран читов → титульник → меню с «2 KEMPSTON»
+    loop: 0x92A6,                     // HALT после EI (92A5): ждём ровный такт с включённым 50 Гц IM2 AY-драйвером
+    loopSig: [0x76, 0xF3, 0xED, 0x4B],
+    skipWaits: [[0x92A6, 0x92A7], [0x93C7, 0x93C8]],   // оба HALT главного цикла — темп ведёт PlusRunner ровно на tick
+    slowSpans: [[0x03B5, 0x03F6]],    // ROM BEEPER (золото, копание, лестницы, гибель, победа) — точный тон 3,5 МГц
+    tick: 2.0,                        // 2 кадра на проход (25 Гц логики = родной темп; ползунок −30%…+30% = 17,5..32,5 Гц)
+    boost: 6,                         // разгон ЦП ×6 внутри такта (нулевые тормоза с 2 игроками и 5 стражами)
+    maxMove: 8,
+    sprites: [],
+    lodeMode: true,                   // попиксельная 60–240 Гц отрисовка бегунов и стражей без color-clash
+    // Кооператив вдвоём: 2-й бегун (ярко-голубой), общая таблица ям A136..A171, общее золото и жизни 9186,
+    // стражи преследуют ближайшего живого игрока, раздельная гибель и возрождение со щитом.
+    coop: {
+      mode: 'lode',
+      start: [['0', 8], 80, ['SPACE', 8], 420, ['SPACE', 8], 4],   // сразу Level 1 в активной игре
+      dual: [],
+      keys: ['9', '8', '6', '7', '0'],// 2-й игрок: Sinclair 1 → биты Kempston (0 = копать)
+      block: [[0xA174, 0xA182], [0xA132, 0xA135], [0xA172]]
+    }
   }
 ];
 
@@ -196,8 +220,10 @@ function PlusRunner(zx, prof) {
     tab[prof.loop] = 1;
     for (const s of prof.sprites) tab[s.at] = 1;
     if (prof.skipWait) tab[prof.skipWait[0]] |= 1;
+    if (prof.skipWaits) for (const sw of prof.skipWaits) tab[sw[0]] |= 1;
     if (slowSpans) for (const sp of slowSpans) { tab[sp[0]] |= 1; tab[sp[1]] |= 1; }
     if (bb) for (const a of bb.plotters) tab[a] |= 1;
+    if (prof.lodeMode) tab[0x8A55] |= 1;
   }
   initTabs();
   let ev = null, moves = [], prevEv = null, loose = 0, next = 0, lastLoop = -1e12;
@@ -242,6 +268,9 @@ function PlusRunner(zx, prof) {
     if (co.dirCam) tab[co.dirCam] |= 1;
     if (co.winHook) tab[co.winHook] |= 1;
     if (co.aiSkips) for (const sk of co.aiSkips) tab[sk[0]] |= 1;
+    if (co.mode === 'lode') {
+      for (const a of [0x8FA1, 0x8FD1, 0x920C, 0x9260, 0x92A8, 0x93B3, 0x958F, 0x9685, 0x9892, 0x9CD2, 0x9CD3]) tab[a] |= 1;
+    }
   }
   const BA = [];
   if (co) for (const [a, b] of co.block) for (let x = a; x <= (b === undefined ? a : b); x++) BA.push(x);
@@ -256,6 +285,9 @@ function PlusRunner(zx, prof) {
   let p1Dead = 0, p2Dead = 0, p1Inv = 0, p2Inv = 0, podOwner = 1, p1Cells = [];
   let ne = null;   // состояние PvP Nether Earth (2 независимых командира)
   let rv = null;   // состояние PvP Чёрный Ворон (Люди vs Кунги на 1-й карте)
+  let lr = null;   // состояние кооператива Lode Runner 128K (2 бегуна)
+  let lrPrevHero = [null, null, null];   // прошлые координаты P1/P2 для 60–240 Гц интерполяции
+  let lrGuardVis = [];                   // плавное 2-тактовое скольжение стражей (12,5 Гц → 25 Гц → 60–240 Гц)
   const mkRvM = () => ({ on: 0, dx: 0, dy: 0, lmb: 0, rmb: 0, lmbNow: 0, rmbNow: 0 });
   let rvMouse = [mkRvM(), mkRvM()];
   R.feedRvMouse = (slot, dx, dy, lmb, rmb, on) => {
@@ -1914,10 +1946,324 @@ function PlusRunner(zx, prof) {
       msg: p.msgT > 0 ? p.msg : '', winner: rv.winner, mini
     };
   }
+  // ---------- Lode Runner 128K: плавный рендер 60–240 Гц и кооператив вдвоём ----------
+  const lrTile = (tx, ty) => (tx >= 0 && tx < 32 && ty >= 0 && ty < 22) ? zx.mem(0xAB32 + (ty << 5) + tx) : 2;
+  function lrXorSpriteRam(x, y, sp) {
+    const sh = x & 7, col = x >> 3;
+    for (let row = 0; row < 8; row++) {
+      const py = y + row;
+      if (py < 0 || py >= 192) continue;
+      const g = zx.mem(0x7800 + ((sp & 255) << 3) + row);
+      if (!g) continue;
+      const sa = 0x4000 + ((py & 0xC0) << 5) + ((py & 7) << 8) + ((py & 0x38) << 2) + col;
+      zx.poke(sa, zx.mem(sa) ^ (g >> sh));
+      if (sh && col + 1 < 32) zx.poke(sa + 1, zx.mem(sa + 1) ^ ((g << (8 - sh)) & 255));
+    }
+  }
+  function lrXorTileRam(x, y, tileIdx) {
+    const col = x >> 3, py0 = y & 0xF8;
+    for (let row = 0; row < 8; row++) {
+      const py = py0 + row;
+      if (py < 0 || py >= 192) continue;
+      const g = zx.mem(0x7800 + ((tileIdx & 255) << 3) + row);
+      if (!g) continue;
+      const sa = 0x4000 + ((py & 0xC0) << 5) + ((py & 7) << 8) + ((py & 0x38) << 2) + col;
+      zx.poke(sa, zx.mem(sa) ^ g);
+    }
+  }
+  function lrCancelDig() {
+    const ph = zx.mem(0xA132);
+    if (ph === 0xFF) return;
+    const dy = zx.mem(0xA133), dx = zx.mem(0xA134);
+    if (ph >= 1 && ph <= 4) {
+      const t0 = ((ph - 1) * 2 + 0xF0) & 255;
+      lrXorTileRam(dx, dy, t0);
+      lrXorTileRam(dx, dy + 8, (t0 + 1) & 255);
+    }
+    const hy = (dy + 8) >> 3, hx = dx >> 3;
+    if (hx >= 0 && hx < 32 && hy >= 0 && hy < 22) zx.poke(0xAB32 + (hy << 5) + hx, 0);
+    for (let i = 0; i < 20; i++) {
+      const ha = 0xA136 + i * 3;
+      if (zx.mem(ha) === 0xFF) { zx.poke(ha, 0x28); zx.poke(ha + 1, dy); zx.poke(ha + 2, dx); break; }
+    }
+    zx.poke(0xA132, 0xFF);
+  }
+  function lrGuardNear(bx, by, minDist) {
+    const n = Math.min(8, zx.mem(0x919A));
+    for (let i = 0; i < n; i++) {
+      const ga = 0xA183 + i * 17;
+      if (Math.abs(zx.mem(ga + 2) - bx) < minDist && Math.abs(zx.mem(ga + 1) - by) < minDist) return true;
+    }
+    return false;
+  }
+  function lrTileOk(tx, ty, avoidGuards) {
+    if (tx < 0 || tx >= 32 || ty < 0 || ty >= 22) return false;
+    const t = lrTile(tx, ty);
+    if (t !== 0 && t !== 3 && t !== 4 && t !== 7) return false;
+    const below = ty === 21 ? 2 : lrTile(tx, ty + 1);
+    if (t !== 3 && t !== 4 && below !== 1 && below !== 2 && below !== 3 && below !== 5) return false;
+    if (avoidGuards && lrGuardNear(tx << 3, ty << 3, 18)) return false;
+    return true;
+  }
+  function lrFindSpawn(prefTx, prefTy, avoidGuards, avoidTx = -1, avoidTy = -1) {
+    const tryRow = (cx, cy, offs) => {
+      for (const dx of offs) {
+        const tx = cx + dx;
+        if (tx === avoidTx && cy === avoidTy) continue;
+        if (lrTileOk(tx, cy, avoidGuards)) return [tx << 3, cy << 3];
+      }
+      return null;
+    };
+    const spTx = zx.mem(0x919C), spTy = zx.mem(0x919B);
+    let r = tryRow(prefTx, prefTy, [0, 1, -1, 2, -2, 3, -3, 4, -4]);
+    if (r) return r;
+    r = tryRow(spTx, spTy, [0, 1, -1, 2, -2, 3, -3]);
+    if (r) return r;
+    for (let ty = 21; ty >= 0; ty--) {
+      for (let tx = 0; tx < 32; tx++) {
+        if (tx === avoidTx && ty === avoidTy) continue;
+        if (lrTileOk(tx, ty, avoidGuards)) return [tx << 3, ty << 3];
+      }
+    }
+    if (avoidGuards) return lrFindSpawn(prefTx, prefTy, false, avoidTx, avoidTy);
+    return [spTx << 3, spTy << 3];
+  }
+  function lrFillBlock(bx, by) {
+    const b = new Uint8Array(BA.length);
+    const t = lrTile(bx >> 3, by >> 3);
+    const set = (addr, val) => { const k = idx(addr); if (k >= 0) b[k] = val & 255; };
+    set(0xA174, t === 3 ? 2 : t === 4 ? 3 : 0);
+    set(0xA175, by); set(0xA176, bx);
+    set(0xA177, 0); set(0xA178, 1);
+    set(0xA179, 0x1E);
+    set(0xA17A, by); set(0xA17B, bx);
+    set(0xA17C, 0); set(0xA17D, 0);
+    set(0xA17E, 0x1E); set(0xA17F, 0); set(0xA180, 0);
+    set(0xA181, 0); set(0xA182, 0);
+    set(0xA132, 0xFF); set(0xA133, 0); set(0xA134, 0); set(0xA135, 1);
+    set(0xA172, 0);
+    return b;
+  }
+  function lrInitLevel() {
+    const p1x = zx.mem(0xA176), p1y = zx.mem(0xA175);
+    const p1Tx = p1x >> 3, p1Ty = p1y >> 3;
+    const [bx, by] = lrFindSpawn(p1Tx + 1, p1Ty, true, p1Tx, p1Ty);
+    p2 = lrFillBlock(bx, by);
+    lrXorSpriteRam(bx, by, 0x1E);
+    lr = { init: 1, phase: 0, p1Alive: 1, p2Alive: 1, p1Dead: 0, p2Dead: 0, p1Inv: 0, p2Inv: 0 };
+    lrPrevHero = [null, null, null];
+    lrGuardVis = [];
+  }
+  function lrRespawn(who) {
+    const spTx = zx.mem(0x919C), spTy = zx.mem(0x919B);
+    let prefTx = spTx, prefTy = spTy;
+    if (who === 1 && lr.p2Alive && p2) {
+      if (!lrTileOk(spTx, spTy, true)) { prefTx = p2[idx(0xA176)] >> 3; prefTy = p2[idx(0xA175)] >> 3; }
+    } else if (who === 2 && lr.p1Alive) {
+      if (!lrTileOk(spTx, spTy, true)) { prefTx = zx.mem(0xA176) >> 3; prefTy = zx.mem(0xA175) >> 3; }
+    }
+    const [bx, by] = lrFindSpawn(prefTx, prefTy, true);
+    const blk = lrFillBlock(bx, by);
+    if (who === 1) {
+      writeBlock(blk);
+      lr.p1Alive = 1; lr.p1Dead = 0; lr.p1Inv = 60;
+      lrPrevHero[1] = null;
+    } else {
+      p2 = blk;
+      lr.p2Alive = 1; lr.p2Dead = 0; lr.p2Inv = 60;
+      lrPrevHero[2] = null;
+    }
+    lrXorSpriteRam(bx, by, 0x1E);
+  }
+  function lrNearest(gx, gy) {
+    const p1x = zx.mem(0xA176), p1y = zx.mem(0xA175);
+    const p2x = p2 ? p2[idx(0xA176)] : p1x, p2y = p2 ? p2[idx(0xA175)] : p1y;
+    if (!lr || !lr.init) return { x: p1x, y: p1y };
+    if (lr.p1Alive && !lr.p2Alive) return { x: p1x, y: p1y };
+    if (lr.p2Alive && !lr.p1Alive) return { x: p2x, y: p2y };
+    const d1 = Math.abs(p1x - gx) + Math.abs(p1y - gy);
+    const d2 = Math.abs(p2x - gx) + Math.abs(p2y - gy);
+    return d2 < d1 ? { x: p2x, y: p2y } : { x: p1x, y: p1y };
+  }
+  function lrCoopHook(pc) {
+    if (pc === 0x8FA1 || pc === 0x920C) {
+      if (lr && lr.phase === 1 && p2) swapOut();
+      lr = null; p2 = null; inP2 = false;
+      lrPrevHero = [null, null, null]; lrGuardVis = [];
+      return false;
+    }
+    if (pc === 0x8FD1) {
+      if (p2keys & 16) { cpu.setState({ d: 1, pc: 0x8FD4 }); cpu.t += 10; return true; }
+      return false;
+    }
+    if (pc === 0x9260) {
+      // CS+A (ручной перезапуск уровня, если застряли): чисто стираем 2-го игрока и перезапускаем уровень.
+      if (lr && lr.init && (cpu.getState().f & 0x40)) {
+        if (lr.p2Alive && p2) lrXorSpriteRam(p2[idx(0xA176)], p2[idx(0xA175)], p2[idx(0xA179)]);
+        lr.init = 0; lr.phase = 0; p2 = null;
+      }
+      return false;
+    }
+    if (pc === 0x92A8) {
+      if (!lr || !lr.init) lrInitLevel();
+      if (lr.phase === 0) {
+        if (!lr.p1Alive) {
+          if (lr.p1Dead > 0 && --lr.p1Dead === 0) lrRespawn(1);
+          cpu.setState({ pc: 0x93B3 }); cpu.t += 10; return true;
+        }
+        if (lr.p1Inv > 0) {
+          lr.p1Inv--;
+          cpu.setState({ pc: 0x92E7 }); cpu.t += 10; return true;
+        }
+      }
+      return false;
+    }
+    if (pc === 0x93B3) {
+      if (!lr || !lr.init) return false;
+      if (lr.phase === 0) {
+        if (!lr.p2Alive) {
+          if (lr.p2Dead > 0 && --lr.p2Dead === 0) lrRespawn(2);
+          return false;
+        }
+        swapIn();
+        lr.phase = 1;
+        if (lr.p2Inv > 0) {
+          lr.p2Inv--;
+          cpu.setState({ pc: 0x92E7 }); cpu.t += 10; return true;
+        }
+        cpu.setState({ pc: 0x92A8 }); cpu.t += 10; return true;
+      } else {
+        if (!(p2keys & 16)) zx.poke(0xA172, 0);
+        swapOut();
+        lr.phase = 0;
+        return false;
+      }
+    }
+    if (pc === 0x9892) {
+      if (lr && lr.phase === 1 && p2) swapOut();
+      if (lr) { lr.init = 0; lr.phase = 0; }
+      return false;
+    }
+    if (pc === 0x9CD2 || pc === 0x9CD3) {
+      if (!lr || !lr.init) return false;
+      const st = cpu.getState();
+      let sp = st.sp;
+      if (pc === 0x9CD2) sp = (sp + 2) & 0xFFFF;
+      const who = lr.phase === 1 ? 2 : 1;
+      const lives = zx.mem(0x9186);
+      const infLives = zx.mem(0x8A62) === 0x00;
+      const otherAlive = who === 1 ? (lr.p2Alive || lr.p2Dead > 0) : (lr.p1Alive || lr.p1Dead > 0);
+      if (infLives || lives > 1 || otherAlive) {
+        lrXorSpriteRam(zx.mem(0xA176), zx.mem(0xA175), zx.mem(0xA179));
+        lrCancelDig();
+        if (infLives || lives > 1) {
+          if (!infLives) {
+            zx.poke(0x9186, lives - 1);
+            runZ80Sub(0x825A, { c: 0x17, h: 0, l: 0 }, 20000, 0x8293);
+          }
+          if (who === 1) { lr.p1Alive = 0; lr.p1Dead = 35; }
+          else { lr.p2Alive = 0; lr.p2Dead = 35; R.stat.kill2++; }
+        } else {
+          if (who === 1) { lr.p1Alive = 0; lr.p1Dead = 0; }
+          else { lr.p2Alive = 0; lr.p2Dead = 0; R.stat.kill2++; }
+        }
+        cpu.setState({ sp, pc: 0x93B3 }); cpu.t += 16; return true;
+      }
+      if (lr.phase === 1 && p2) swapOut();
+      lr.init = 0; lr.phase = 0;
+      cpu.setState({ sp, pc: 0x9CD3 });
+      return false;
+    }
+    if (pc === 0x958F && lr && lr.init) {
+      const t = lrNearest(zx.mem(0x98DF), zx.mem(0x98DE));
+      cpu.setState({ h: t.x, l: t.y, pc: 0x9592 }); cpu.t += 16; return true;
+    }
+    if (pc === 0x9685 && lr && lr.init) {
+      const s = cpu.getState();
+      const t = lrNearest(s.b, s.c);
+      cpu.setState({ a: t.x, pc: 0x9688 }); cpu.t += 13; return true;
+    }
+    return false;
+  }
+  function lrBuildEnts() {
+    const ents = [];
+    const readGlyph = sp => {
+      const a = 0x7800 + ((sp & 255) << 3), g = new Uint8Array(8);
+      for (let i = 0; i < 8; i++) g[i] = zx.mem(a + i);
+      return g;
+    };
+    const addHero = (who, x, y, sp, col, blink) => {
+      const pr = lrPrevHero[who];
+      let x0 = x, y0 = y;
+      if (pr && Math.abs(x - pr.x) <= 8 && Math.abs(y - pr.y) <= 8) { x0 = pr.x; y0 = pr.y; }
+      lrPrevHero[who] = { x, y };
+      ents.push({ kind: who, x, y, x0, y0, x1: x, y1: y, col, blink, bytes: readGlyph(sp) });
+    };
+    const nG = Math.min(8, zx.mem(0x919A));
+    while (lrGuardVis.length > nG) lrGuardVis.pop();
+    for (let i = 0; i < nG; i++) {
+      const ga = 0xA183 + i * 17;
+      const x = zx.mem(ga + 2), y = zx.mem(ga + 1), sp = zx.mem(ga + 5);
+      let gv = lrGuardVis[i];
+      let x0 = x, y0 = y, x1 = x, y1 = y;
+      if (!gv || Math.abs(x - gv.tx) > 8 || Math.abs(y - gv.ty) > 8) {
+        gv = { gx: x, gy: y, tx: x, ty: y, step: 0 };
+        lrGuardVis[i] = gv;
+      } else if (x !== gv.tx || y !== gv.ty) {
+        // Стражи двигаются на 2 px раз в 2 такта (12,5 Гц) → плавно делим шаг на 2 такта по 1 px (25 Гц → 60–240 Гц).
+        x0 = gv.gx; y0 = gv.gy;
+        gv.tx = x; gv.ty = y;
+        x1 = (x0 + x) * 0.5; y1 = (y0 + y) * 0.5;
+        gv.gx = x1; gv.gy = y1; gv.step = 1;
+      } else if (gv.step === 1) {
+        x0 = gv.gx; y0 = gv.gy;
+        x1 = gv.tx; y1 = gv.ty;
+        gv.gx = x1; gv.gy = y1; gv.step = 0;
+      }
+      ents.push({ kind: 10 + i, x, y, x0, y0, x1, y1, col: 11, blink: false, bytes: readGlyph(sp) });
+    }
+    if (R.two && lr && lr.init && lr.p2Alive && p2) {
+      const p2x = p2[idx(0xA176)], p2y = p2[idx(0xA175)], p2sp = p2[idx(0xA179)];
+      addHero(2, p2x, p2y, p2sp, 13, lr.p2Inv > 0 && ((R.passN & 1) === 1));
+    } else lrPrevHero[2] = null;
+    if (!R.two || !lr || !lr.init || lr.p1Alive) {
+      const p1x = zx.mem(0xA176), p1y = zx.mem(0xA175), p1sp = zx.mem(0xA179);
+      addHero(1, p1x, p1y, p1sp, 15, !!(R.two && lr && lr.p1Inv > 0 && ((R.passN & 1) === 1)));
+    } else lrPrevHero[1] = null;
+    return ents;
+  }
+  function lrXorSpriteBm(x, y, bytes) {
+    const sh = x & 7, col = x >> 3;
+    for (let row = 0; row < 8; row++) {
+      const py = y + row;
+      if (py < 0 || py >= 192) continue;
+      const g = bytes[row];
+      if (!g) continue;
+      const sa = ((py & 0xC0) << 5) + ((py & 7) << 8) + ((py & 0x38) << 2) + col;
+      bm[sa] ^= (g >> sh);
+      if (sh && col + 1 < 32) bm[sa + 1] ^= (g << (8 - sh)) & 255;
+    }
+  }
+  function lrBlitOut(px, py, bytes, ci) {
+    for (let row = 0; row < 8; row++) {
+      const y = py + row;
+      if (y < 0 || y >= 176) continue;
+      const g = bytes[row];
+      if (!g) continue;
+      const base = (y + 24) * 320 + 32;
+      for (let k = 0; k < 8; k++) {
+        if ((g >> (7 - k)) & 1) {
+          const x = px + k;
+          if (x >= 0 && x < 256) out[base + x] = ci;
+        }
+      }
+    }
+  }
   function coopHook(pc) {
     if (co.mode === 'rtype') return rtypeCoopHook(pc);
     if (co.mode === 'nether') return netherCoopHook(pc);
     if (co.mode === 'raven') return ravenCoopHook(pc);
+    if (co.mode === 'lode') return lrCoopHook(pc);
     if (dual && pc === dual.R && cpu.getState().sp === ((dual.sp + 2) & 0xFFFF)) {
       const d = dual;
       if (d.phase === 1) {                              // первый герой отработал — теперь второй
@@ -2175,6 +2521,9 @@ function PlusRunner(zx, prof) {
         }
       }
     }
+    if (prof.lodeMode && pc === 0x8A55 && (zx.kempston || p2keys)) {
+      cpu.setState({ a: 0, pc: 0x8A59 }); cpu.t += 10; return true;
+    }
     if (R.two && co && coopHook(pc)) return true;
     if (pc === prof.loop && (!prof.loopSig || prof.loopSig.every((v, i) => zx.mem(pc + i) === v))) {
       const now = zx.rt(), T = prof.tick * F() / R.speed;
@@ -2199,12 +2548,22 @@ function PlusRunner(zx, prof) {
         cpu.t += 10;
         return true;
       }
+      if (prof.skipWaits) {
+        for (const sw of prof.skipWaits) {
+          if (sw[0] === prof.loop) { cpu.setState({ pc: sw[1] }); cpu.t += 4; return true; }
+        }
+      }
       return false;
     }
     if (prof.skipWait && pc === prof.skipWait[0] && (!prof.skipWaitSig || prof.skipWaitSig.every((v, i) => zx.mem(pc + i) === v))) {
       cpu.setState({ pc: prof.skipWait[1] });
       cpu.t += 10;
       return true;
+    }
+    if (prof.skipWaits) {
+      for (const sw of prof.skipWaits) {
+        if (pc === sw[0]) { cpu.setState({ pc: sw[1] }); cpu.t += 4; return true; }
+      }
     }
     if (!ev && SPR[pc]) startEv(pc);
     if (bb && !bbEv && BB_PLOT.has(pc)) startBb(pc);
@@ -2280,7 +2639,8 @@ function PlusRunner(zx, prof) {
       for (const s of prof.sprites) { s.vis.clear(); s.last = null; }
       moves = []; hero[1] = hero[2] = null;
     }
-    ticks.push({ T, scr, bgScr, inMap, cam: camVal, flyX, flyY, flyZ, prevScr, camDelta, camDeltaY, viewHud, rvHud, moves, overlays, border: zx.getBorder(), hero: !bb && !iso && R.two && p2 ? [null, hero[1], hero[2]] : null });
+    const lrEnts = prof.lodeMode ? lrBuildEnts() : null;
+    ticks.push({ T, scr, bgScr, inMap, cam: camVal, flyX, flyY, flyZ, prevScr, camDelta, camDeltaY, viewHud, rvHud, lrEnts, moves, overlays, border: zx.getBorder(), hero: !bb && !iso && !prof.lodeMode && R.two && p2 ? [null, hero[1], hero[2]] : null });
     R.passN++; if (R.onPass) R.onPass(R.passN);
     const maxTicks = (iso && iso.smoothCam) ? 12 : 8;
     if (ticks.length > maxTicks) ticks.shift();
@@ -2289,16 +2649,17 @@ function PlusRunner(zx, prof) {
 
   const baseFrame = zx.frame;
   function frame() {
-    R.active = zx.rt() - lastLoop < 8 * F();
+    R.active = zx.rt() - lastLoop < (prof.lodeMode ? 48 : 8) * F();
     zx.setCpu(R.active ? prof.boost : 1);
     if (!R.active) {
       zx.beep1x = false; prevCam = -1; prevCamY = -1;
+      if (prof.lodeMode) { lrPrevHero = [null, null, null]; lrGuardVis = []; }
       if (bb) { if (bbEv) { tab[bbEv.ret] &= ~8; bbEv = null; } curBb.length = 0; prevBb.length = 0; }
     }
-    if (!R.active && (p2 || dual || ne || rv)) {
+    if (!R.active && (p2 || dual || ne || rv || lr)) {
       if (dual) { tab[dual.R] &= ~4; dual = null; }
       p2 = null; inP2 = false; killP2 = false; trigger = 0; hero[1] = hero[2] = null;
-      p1Dead = p2Dead = p1Inv = p2Inv = 0; podOwner = 1; p1Cells.length = 0; ne = null; rv = null; rvMouse = [mkRvM(), mkRvM()];
+      p1Dead = p2Dead = p1Inv = p2Inv = 0; podOwner = 1; p1Cells.length = 0; ne = null; rv = null; lr = null; rvMouse = [mkRvM(), mkRvM()];
     }
     // Пока Plus сам рисует готовые кадры, построчный рендер zx.fb не нужен — экономим CPU без влияния на Z80.
     const skipVid = R.active && ticks.length >= 2 && zx.video;
@@ -2360,11 +2721,18 @@ function PlusRunner(zx, prof) {
         }
       } else add(0);
     }
+    if (co && co.mode === 'lode') {
+      if (lr) {
+        add(1); add(lr.init); add(lr.phase); add(lr.p1Alive); add(lr.p2Alive);
+        add(lr.p1Dead); add(lr.p2Dead); add(lr.p1Inv); add(lr.p2Inv);
+      } else add(0);
+    }
   };
   R.saveState = () => ({
     next, lastLoop, active: R.active, passN: R.passN, speed: R.speed,
     inP2, killP2, trigger, zone0, savedKemp, p2keys, p2alt, loose,
     p1Dead, p2Dead, p1Inv, p2Inv, podOwner, p1Cells: p1Cells.slice(),
+    lr: lr ? { ...lr } : null,
     ne: ne ? { winner: ne.winner, baseSig: ne.baseSig, P: ne.P.map(p => ({ ...p })) } : null,
     rv: rv ? {
       winner: rv.winner, winTimer: rv.winTimer,
@@ -2408,6 +2776,8 @@ function PlusRunner(zx, prof) {
       P: s.rv.P.map(p => ({ ...p, sel: p.sel.slice() }))
     } : null;
     rvMouse = s.rvMouse ? s.rvMouse.map(m => ({ ...m })) : [mkRvM(), mkRvM()];
+    lr = s.lr ? { ...s.lr } : null;
+    lrPrevHero = [null, null, null]; lrGuardVis = [];
     p2 = s.p2 ? Uint8Array.from(s.p2) : null;
     if (s.p1tmp) p1tmp.set(s.p1tmp);
     bulletOwner.fill(1); if (s.bulletOwner) bulletOwner.set(s.bulletOwner.slice(0, bulletOwner.length));
@@ -2432,7 +2802,7 @@ function PlusRunner(zx, prof) {
 
   R.attach = () => {
     if (R.on) return; R.on = true;
-    cpu.hookTab = tab; cpu.onHook = onHook; zx.setWrHook((bb || iso) ? null : onWr); zx.frame = frame;
+    cpu.hookTab = tab; cpu.onHook = onHook; zx.setWrHook((bb || iso || prof.lodeMode) ? null : onWr); zx.frame = frame;
   };
   R.detach = () => {
     if (!R.on) return; R.on = false;
@@ -2446,7 +2816,7 @@ function PlusRunner(zx, prof) {
     ticks.length = 0; moves = []; ev = null; prevEv = null; loose = 0; next = 0; lastLoop = -1e12; tab.fill(0);
     initTabs(); for (const s of prof.sprites) { s.vis.clear(); s.last = null; }
     coopTab(); p2 = null; dual = null; inP2 = false; killP2 = false; trigger = 0; hero[1] = hero[2] = null;
-    p1Dead = p2Dead = p1Inv = p2Inv = p2alt = 0; podOwner = 1; p1Cells.length = 0; ne = null; rv = null; rvMouse = [mkRvM(), mkRvM()];
+    p1Dead = p2Dead = p1Inv = p2Inv = p2alt = 0; podOwner = 1; p1Cells.length = 0; ne = null; rv = null; lr = null; lrPrevHero = [null, null, null]; lrGuardVis = []; rvMouse = [mkRvM(), mkRvM()];
     bbEv = null; curBb.length = 0; prevBb.length = 0; zx.beep1x = false; prevCam = -1; prevCamY = -1;
     visInit = false; R.subScroll = null;
     bulletOwner.fill(1);
@@ -2704,7 +3074,12 @@ function PlusRunner(zx, prof) {
   // Кадр между двумя проходами: экран конца прохода b, где каждый сдвинувшийся объект отодвинут назад на (1-f) пути.
   R.compose = (b, f, smooth) => {
     bm.set(b.scr.subarray(0, 6144));
-    if (bb) {
+    if (b.lrEnts) {
+      for (let i = 0; i < b.lrEnts.length; i++) {
+        const e = b.lrEnts[i];
+        lrXorSpriteBm(e.x, e.y, e.bytes);
+      }
+    } else if (bb) {
       if (f < 1) for (const m of b.moves) {
         const dx = Math.round((m.x0 - m.x1) * (1 - f)), dy = Math.round((m.y0 - m.y1) * (1 - f));
         if (dx || dy) eraseBbCells(m.cells);
@@ -2853,6 +3228,15 @@ function PlusRunner(zx, prof) {
       }
       if (b.overlays) for (const ov of b.overlays) blitBbCells(ov.cells, 0, 0, ov.tint, P, flash, ov.blink);
     }
+    if (b.lrEnts) {
+      for (let i = 0; i < b.lrEnts.length; i++) {
+        const e = b.lrEnts[i];
+        const px = f < 1 ? Math.round(e.x0 + (e.x1 - e.x0) * f) : Math.round(e.x1);
+        const py = f < 1 ? Math.round(e.y0 + (e.y1 - e.y0) * f) : Math.round(e.y1);
+        const ci = P[e.blink ? (e.col & 7) : e.col];
+        lrBlitOut(px, py, e.bytes, ci);
+      }
+    }
     if (b.viewHud) drawNetherHud(b.viewHud, P);
     if (b.rvHud) drawRavenHud(b.rvHud, P);
     if (h2) {                                           // второй — своим цветом поверх атрибутов
@@ -2934,6 +3318,14 @@ function PlusRunner(zx, prof) {
       }
     } else {
       R.subScroll = null;
+    }
+    if (b.lrEnts && b.lrEnts.length) {
+      for (let j = 0; j < b.lrEnts.length; j++) {
+        const e = b.lrEnts[j];
+        const px = f < 1 ? Math.round(e.x0 + (e.x1 - e.x0) * f) : Math.round(e.x1);
+        const py = f < 1 ? Math.round(e.y0 + (e.y1 - e.y0) * f) : Math.round(e.y1);
+        sig += ',L' + px + ':' + py;
+      }
     }
     if (f < 1 && b.moves.length) {
       const rf = 1 - f;

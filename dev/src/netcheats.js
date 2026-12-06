@@ -10,6 +10,7 @@ const NETCHEATS = {
   // ---- Plus (кооператив вдвоём) ----
   plus_exolon: { p: [[8, 0x9D1D, 0x00, 0x3D]] },                                                     // Exolon Plus: DEC A (8E7A общие жизни) -> NOP
   plus_rtype: { p: [[8, 0x91FE, 0x00, 0x35]] },                                                      // R-Type Plus: DEC (HL) (7AA0 общие жизни) -> NOP
+  plus_lode: { p: [[8, 0x8A62, 0x00, 0x35]] },                                                       // Lode Runner Plus: DEC (HL) (9186 общие жизни) -> NOP
 
   // ---- Основные кооперативные и аркадные игры ----
   xecutor: { p: [[8, 0xD301, 0x00, 0x3D], [8, 0xD122, 0x00, 0x3D]] },                                // Xecutor (P1 + P2)

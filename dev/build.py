@@ -46,12 +46,18 @@ def build(notes=None):
     core = core.replace("if (typeof module !== 'undefined')", "if (false)")
 
     b = lambda f: base64.b64encode((S / 'rom' / f).read_bytes()).decode()
+    # Новые компактные Plus-игры кладём в core (плюс в bundle.json.gz), чтобы старые .exe получали их без пересборки
+    HOT_PLUS = {'lode'}
     plusd = {}
+    plus_hot = {}
     for f in sorted((S / 'plus').glob('*')):
+        dst = plus_hot if f.stem in HOT_PLUS else plusd
         if f.suffix.lower() == '.png':
-            plusd[f.stem + '_pic'] = base64.b64encode(f.read_bytes()).decode()
+            dst[f.stem + '_pic'] = base64.b64encode(f.read_bytes()).decode()
         elif f.suffix.lower() in ('.scl', '.trd', '.tap', '.tzx', '.z80', '.sna', '.fdi', '.fdz'):
-            plusd[f.stem] = base64.b64encode(f.read_bytes()).decode()
+            dst[f.stem] = base64.b64encode(f.read_bytes()).decode()
+    if plus_hot:
+        core = 'if (typeof PLUS_DATA !== "undefined") Object.assign(PLUS_DATA, ' + json.dumps(plus_hot) + ');\n' + core
 
     roms = (
         'const PLUS_DATA=' + json.dumps(plusd) + ';\n'
