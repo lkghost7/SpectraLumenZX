@@ -394,6 +394,15 @@
     'Хост выключил бесконечные жизни': ['Host disabled infinite lives', 'El anfitrión desactivó vidas infinitas'],
     'Вы включили бесконечные жизни': ['You enabled infinite lives', 'Has activado vidas infinitas'],
     'Вы выключили бесконечные жизни': ['You disabled infinite lives', 'Has desactivado vidas infinitas'],
+    'Без музыки': ['No music', 'Sin música'],
+    'Музыка: выкл': ['Music: off', 'Música: no'],
+    'Музыка: вкл': ['Music: on', 'Música: sí'],
+    'Выключить фоновую музыку, оставив все звуки игры': ['Disable background music while keeping all game sound effects', 'Desactivar la música de fondo manteniendo todos los efectos de sonido'],
+    'Выключить фоновую музыку для обоих игроков, оставив все звуки игры.': ['Disable background music for both players while keeping all game sound effects.', 'Desactivar la música de fondo para ambos jugadores manteniendo los efectos de sonido.'],
+    'Хост выключил музыку': ['Host muted music', 'El anfitrión desactivó la música'],
+    'Хост включил музыку': ['Host enabled music', 'El anfitrión activó la música'],
+    'Вы выключили музыку': ['You muted music', 'Has desactivado la música'],
+    'Вы включили музыку': ['You enabled music', 'Has activado la música'],
     'От 3.5 до 7 МГц, шаг 0.175 МГц. У второго игрока частота подтянется сама. Не все игры выдерживают разгон.': [
       '3.5 to 7 MHz, step 0.175 MHz. Syncs automatically to player 2. Not all games support overclocking.',
       'De 3.5 a 7 MHz, paso 0.175 MHz. Se sincroniza con el jugador 2. No todos los juegos soportan overclock.'
@@ -735,6 +744,7 @@
     [' · пинг ', ' · ping ', ' · ping '],
     [' · темп ', ' · tempo ', ' · ritmo '],
     [' · бесконечные жизни', ' · infinite lives', ' · vidas infinitas'],
+    [' · без музыки', ' · no music', ' · sin música'],
     ['Вы — игрок 1', 'You are Player 1', 'Eres el Jugador 1'],
     ['Вы — игрок 2', 'You are Player 2', 'Eres el Jugador 2'],
     ['Вы — игрок 3', 'You are Player 3', 'Eres el Jugador 3'],

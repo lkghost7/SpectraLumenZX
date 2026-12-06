@@ -68,7 +68,7 @@ function AY(rate, clock) {
 }
 
 function Spectrum(roms, rate) {
-  const zx = { model: 48, frameNo: 0, video: true, sound: true, tape: null, beep1x: false, beep1xBase: 0, beep1xReal: 0 };
+  const zx = { model: 48, frameNo: 0, video: true, sound: true, muteAy: false, sfxMix: null, tape: null, beep1x: false, beep1xBase: 0, beep1xReal: 0 };
   const ram = []; for (let k = 0; k < 32; k++) ram.push(new Uint8Array(16384));   // 32 pages = up to 512K (Pentagon)
   let ramMask = 7, cpuK = 1;
   let rom48 = roms.r48, rom0 = roms.r128.subarray(0, 16384), rom1 = roms.r128.subarray(16384, 32768);
@@ -125,7 +125,8 @@ function Spectrum(roms, rate) {
     beepUpdate(FRAME);
     const L = zx.audioL, R = zx.audioR;
     for (let s = 0; s < nS; s++) { const v = acc[s] * 0.42; L[s] = v; R[s] = v; }
-    ay.render(L, R, nS, tps, 0.26);
+    if (!zx.muteAy) ay.render(L, R, nS, tps, 0.26); else ay.flush();
+    if (zx.sfxMix) zx.sfxMix(L, R, nS, rate);
     for (let s = 0; s < nS; s++) {
       let x = L[s]; dcyL = x - dcxL + DCK * dcyL; dcxL = x; L[s] = dcyL;
       x = R[s]; dcyR = x - dcxR + DCK * dcyR; dcxR = x; R[s] = dcyR;
@@ -234,7 +235,7 @@ function Spectrum(roms, rate) {
   // usr0: 128K machine started straight in 48 BASIC with paging still open
   zx.reset = function (model, usr0, pent) {
     zx.setModel(model, pent); cpu.dos = false; cpu.beta = false; zx.slt = null; if (beta) { beta.reset(); beta.disk = null; beta.diskB = null; }
-    zx.idleEarHigh = false; zx.stuck = false; zx.beep1x = false; zx.beep1xBase = 0; zx.beep1xReal = 0;
+    zx.idleEarHigh = false; zx.stuck = false; zx.muteAy = false; zx.sfxMix = null; zx.beep1x = false; zx.beep1xBase = 0; zx.beep1xReal = 0;
     zx.frameBase = 0; zx.frameNo = 0; ldT = 0; ldB = 0; zx.ldCount = 0;
     zx.rowReads.fill(0); zx.kempReads = 0; zx.multiReads = 0; zx.mouseReads = 0; zx.mouseFrame = -9999; sCarry = 0; beepT = 0;
     rom48 = roms.r48; rom0 = roms.r128.subarray(0, 16384); rom1 = roms.r128.subarray(16384, 32768);

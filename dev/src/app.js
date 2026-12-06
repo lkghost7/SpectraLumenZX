@@ -788,7 +788,7 @@
     const on = n % div === 0;      // нажато 1 проход, отпущено div-1
     if (on !== turboOn) { turboOn = on; refresh(); }
   }
-  function plusOff() { rvUnlock(true); if (plus) { plus.detach(); plus = null; perfChips(); } }
+  function plusOff() { rvUnlock(true); zx.muteAy = false; zx.sfxMix = null; if (plus) { plus.detach(); plus = null; perfChips(); } }
   const plusBootCache = {};
   // ---------- Чёрный Ворон (бесшовные 2 диска 1P + PvP по сети) и универсальная Kempston Mouse ----------
   const isRavenAny = () => !!(current && current.plus && current.plus.id === 'raven');
@@ -933,8 +933,9 @@
   }
   // mode: 'plus' — один, 'two' — вдвоём на одном ПК (второй на 6–0), 'net' — вдвоём по сети, 'orig' — без улучшений.
   // В сети машина обязана быть одинаковой у обоих: модель «авто» (Pentagon), 128 КБ, темп ×1 — свои настройки не учитываются.
-  function startPlus(p, mode, slot, netSpeed) {
+  function startPlus(p, mode, slot, netSpeed, opts) {
     const net = mode === 'net', isTwo = mode === 'two' || net;
+    const noMusic = p.id === 'lode' ? (net ? !!(opts && opts.noMusic) : plusNoMusic(p.id)) : false;
     if (!net && window.ZXNet && ZXNet.active()) { ZXNet.stop(); toast('Сетевая игра прервана'); }
     const use2Disk = !isTwo && p.disks1p && PLUS_DATA[p.disks1p[0]] && PLUS_DATA[p.disks1p[1]];
     if (use2Disk) {
@@ -1002,9 +1003,11 @@
     }
     if (mode !== 'orig') {
       plus = PlusRunner(zx, p); plus.speed = net ? (netSpeed > 0 ? netSpeed : 1) : plusSpeed(p.id); plus.two = isTwo;
-      plus.localSlot = slot | 0;
+      plus.localSlot = slot | 0; plus.noMusic = noMusic;
       if (!net) plus.onPass = plusTurbo;
       plus.attach();
+    } else {
+      zx.muteAy = noMusic;
     }
     const t = p.title + (mode === 'orig' ? ' (оригинал)' : mode === 'plus' ? ' Plus' : ' Plus · вдвоём');
     $('#title').textContent = t; $('#title').title = t; document.title = t + ' — ' + APP;
@@ -1026,6 +1029,17 @@
   }
   const tempoPct = v => (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(v) + '%';
   const tempoTxt = v => tempoPct(v) + ' · ×' + plusSpeedOf(v).toFixed(2);
+  const plusNoMusic = id => { try { return localStorage.getItem('zx.plusNoMusic.' + id) === '1'; } catch (e) { return false; } };
+  const plusNoMusicSync = {};
+  function setPlusNoMusic(id, on) {
+    const v = !!on;
+    try { localStorage.setItem('zx.plusNoMusic.' + id, v ? '1' : '0'); } catch (e) { }
+    if (current && current.plus && current.plus.id === id && !(window.ZXNet && ZXNet.active())) {
+      zx.muteAy = v;
+      if (plus) plus.noMusic = v;
+    }
+    if (plusNoMusicSync[id]) plusNoMusicSync[id](v);
+  }
   let plusBox = null;
   const plusWinOpen = () => !!plusBox && plusBox.classList.contains('on');
   function plusWin(on) {
@@ -1056,7 +1070,18 @@
         rg.onkeydown = e => e.stopPropagation();
         plusTempoSync[p.id] = v => { rg.value = v; tv.textContent = tempoTxt(v); };
         tempo.append(tl, rg, tv);
-        c.append(pic, name, tempo, btns);
+        // Место под 2 настройки для каждой Plus-игры (выравнивает карточки и готово под будущие опции)
+        const opts = el('div', 'plusOpts');
+        if (p.id === 'lode') {
+          const ml = el('label', 'plusOptChk');
+          ml.title = 'Выключить фоновую музыку, оставив все звуки игры';
+          const mc = el('input'); mc.type = 'checkbox'; mc.checked = plusNoMusic(p.id);
+          mc.onchange = () => setPlusNoMusic(p.id, mc.checked);
+          plusNoMusicSync[p.id] = v => { mc.checked = !!v; };
+          ml.append(mc, el('span', '', 'Без музыки'));
+          opts.append(ml);
+        }
+        c.append(pic, name, tempo, opts, btns);
         list.append(c);
       }
       const info = el('div', 'catInfo', 'Игра остаётся оригинальной программой: Plus выравнивает темп и дорисовывает движение между кадрами игры.');
@@ -2123,7 +2148,8 @@
       draw();
     },
     plusOn: () => !!(plus && plus.on),
-    plusStart: (id, slot, speed) => { const p = PLUS_PROFILES.find(x => x.id === id); if (!p) throw new Error('нет Plus-игры ' + id); startPlus(p, 'net', slot, speed); },
+    plusStart: (id, slot, speed, opts) => { const p = PLUS_PROFILES.find(x => x.id === id); if (!p) throw new Error('нет Plus-игры ' + id); startPlus(p, 'net', slot, speed, opts); },
+    plusSetNoMusic: on => { zx.muteAy = !!on; if (plus) plus.noMusic = !!on; },
     audioPush: () => { zx.sound = true; if (audioOK()) pushAudio(); },
     status: s => status(s),
     toast: s => toast(s),

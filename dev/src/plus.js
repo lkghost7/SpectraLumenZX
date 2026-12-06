@@ -232,7 +232,7 @@ function PlusRunner(zx, prof) {
   let neShipTmpl = null, neShadTmpl = null;
   const ticks = [];
   const SAME = {};
-  const R = { prof, ticks, on: false, active: false, frames: 0, speed: 1, passN: 0, onPass: null, two: false, localSlot: 0, subScroll: null, SAME, stat: { kill2: 0, exit1: 0, exit2: 0, hit2: 0 } };
+  const R = { prof, ticks, on: false, active: false, frames: 0, speed: 1, passN: 0, onPass: null, two: false, localSlot: 0, noMusic: false, subScroll: null, SAME, stat: { kill2: 0, exit1: 0, exit2: 0, hit2: 0 } };
   const co = prof.coop || null;
 
   // Буферы записей спрайта без выделения Map на каждый вызов рисования (меньше мусора для GC)
@@ -1946,6 +1946,30 @@ function PlusRunner(zx, prof) {
     };
   }
   // ---------- Lode Runner 128K: плавный рендер 60–240 Гц и кооператив вдвоём ----------
+  // Короткий звук гибели игрока в 2P (~0.40 с вместо 2.53 с в 1P): тот же нисходящий бипер 03B5 (H=1..47, 1660→37 Гц), не морозит второго игрока.
+  let lrDieSfx = null;
+  function lrStartDieSfx() {
+    lrDieSfx = { h: 1, ph: 0, halfLeft: 2, lvl: 1 };
+  }
+  function lrMixDieSfx(L, Rr, nS, rate) {
+    const s = lrDieSfx;
+    if (!s) return;
+    for (let i = 0; i < nS; i++) {
+      if (s.ph <= 0) {
+        if (s.halfLeft <= 0) {
+          s.h += 2;
+          if (s.h > 47) { lrDieSfx = null; return; }
+          s.halfLeft = 2;
+        }
+        s.ph += ((4 * (s.h << 8) + 30.125) / 3500000) * rate;
+        s.lvl = s.lvl ? 0 : 1;
+        s.halfLeft--;
+      }
+      const v = s.lvl ? 0.36 : 0;
+      L[i] += v; Rr[i] += v;
+      s.ph -= 1;
+    }
+  }
   const lrTile = (tx, ty) => (tx >= 0 && tx < 32 && ty >= 0 && ty < 22) ? zx.mem(0xAB32 + (ty << 5) + tx) : 2;
   function lrXorSpriteRam(x, y, sp) {
     const sh = x & 7, col = x >> 3;
@@ -2050,6 +2074,7 @@ function PlusRunner(zx, prof) {
     p2 = lrFillBlock(bx, by);
     lrXorSpriteRam(bx, by, 0x1E);
     lr = { init: 1, phase: 0, p1Alive: 1, p2Alive: 1, p1Dead: 0, p2Dead: 0, p1Inv: 0, p2Inv: 0 };
+    lrDieSfx = null;
     lrPrevHero = [null, null, null];
     lrGuardVis = [];
   }
@@ -2087,7 +2112,7 @@ function PlusRunner(zx, prof) {
   function lrCoopHook(pc) {
     if (pc === 0x8FA1 || pc === 0x920C) {
       if (lr && lr.phase === 1 && p2) swapOut();
-      lr = null; p2 = null; inP2 = false;
+      lr = null; p2 = null; inP2 = false; lrDieSfx = null;
       lrPrevHero = [null, null, null]; lrGuardVis = [];
       ticks.length = 0; lastPresB = null; disp = 0;
       return false;
@@ -2156,6 +2181,7 @@ function PlusRunner(zx, prof) {
       if (infLives || lives > 1 || otherAlive) {
         lrXorSpriteRam(zx.mem(0xA176), zx.mem(0xA175), zx.mem(0xA179));
         lrCancelDig();
+        lrStartDieSfx();
         if (infLives || lives > 1) {
           if (!infLives) {
             zx.poke(0x9186, lives - 1);
@@ -2815,10 +2841,12 @@ function PlusRunner(zx, prof) {
   R.attach = () => {
     if (R.on) return; R.on = true;
     cpu.hookTab = tab; cpu.onHook = onHook; zx.setWrHook((bb || iso || prof.lodeMode) ? null : onWr); zx.frame = frame;
+    if (prof.lodeMode) { zx.muteAy = !!R.noMusic; zx.sfxMix = lrMixDieSfx; }
   };
   R.detach = () => {
     if (!R.on) return; R.on = false;
     zx.beep1x = false;
+    if (prof.lodeMode) { zx.muteAy = false; if (zx.sfxMix === lrMixDieSfx) zx.sfxMix = null; lrDieSfx = null; }
     cpu.hookTab = null; cpu.onHook = null; zx.setWrHook(null); zx.frame = baseFrame; zx.setCpu(1);
     R.reset();
   };
@@ -2828,7 +2856,7 @@ function PlusRunner(zx, prof) {
     ticks.length = 0; moves = []; ev = null; prevEv = null; loose = 0; next = 0; lastLoop = -1e12; tab.fill(0);
     initTabs(); for (const s of prof.sprites) { s.vis.clear(); s.last = null; }
     coopTab(); p2 = null; dual = null; inP2 = false; killP2 = false; trigger = 0; hero[1] = hero[2] = null;
-    p1Dead = p2Dead = p1Inv = p2Inv = p2alt = 0; podOwner = 1; p1Cells.length = 0; ne = null; rv = null; lr = null; lrPrevHero = [null, null, null]; lrGuardVis = []; rvMouse = [mkRvM(), mkRvM()];
+    p1Dead = p2Dead = p1Inv = p2Inv = p2alt = 0; podOwner = 1; p1Cells.length = 0; ne = null; rv = null; lr = null; lrDieSfx = null; lrPrevHero = [null, null, null]; lrGuardVis = []; rvMouse = [mkRvM(), mkRvM()];
     bbEv = null; curBb.length = 0; prevBb.length = 0; zx.beep1x = false; prevCam = -1; prevCamY = -1;
     visInit = false; R.subScroll = null;
     bulletOwner.fill(1);
