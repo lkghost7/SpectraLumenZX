@@ -38,11 +38,11 @@ Open-source, free **ZX Spectrum 48K / 128K / Pentagon 128 (TR-DOS)** emulator wi
   </tr>
   <tr>
     <td align="center">
-      <img src="docs/screenshots/catalog-tiles.jpg" alt="Built-in Game Catalog" /><br/>
+      <img src="docs/screenshots/catalog-grid.jpg" alt="Built-in Game Catalog" /><br/>
       <sub><b>Built-in Game Catalog · Cover Art Grid</b></sub>
     </td>
     <td align="center">
-      <img src="docs/screenshots/catalog-all.jpg" alt="All Releases Archive" /><br/>
+      <img src="docs/screenshots/catalog-releases.jpg" alt="All Releases Archive" /><br/>
       <sub><b>All Releases View · 16,700+ Titles Table</b></sub>
     </td>
   </tr>
