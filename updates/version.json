@@ -1,12 +1,12 @@
 {
-  "version": "0.82",
+  "version": "0.83",
   "min_exe": "0.79",
-  "bundle_url": "https://raw.githubusercontent.com/lkghost7/SpectraLumenZX/v0.82/updates/bundle.json.gz",
+  "bundle_url": "https://raw.githubusercontent.com/lkghost7/SpectraLumenZX/v0.83/updates/bundle.json.gz",
   "bundle_fallback_url": "https://raw.githubusercontent.com/lkghost7/SpectraLumenZX/main/updates/bundle.json.gz",
-  "sha256": "6c15f458d8baf53ac08f3bff440ae193db5f9eb3511eec6a7ee341bf5370ceae",
-  "size": 418164,
-  "notes": "Lode Runner 128K Plus (150 уровней): плавные 60–240 Гц без color-clash с 128K AY-музыкой и сетевой кооператив вдвоём (общие жизни, ямы, золото и чит бесконечных жизней)",
+  "sha256": "ef20956b46f4c80dbc8000d06fdd58972c85adab95bcc6b0e372fc3945185270",
+  "size": 418518,
+  "notes": "Чёрный Ворон: исправлены ЛКМ/ПКМ Kempston Mouse; Lode Runner 128K Plus: исправлена остановка 128K AY-музыки и убраны скачки/телепорты кадров",
   "feedback_url": "https://slzx-feedback.lkghost7.workers.dev",
   "exe_url": "https://github.com/lkghost7/SpectraLumenZX/releases/latest/download/SpectraLumenZX.exe",
-  "updated_at": "2026-12-06T11:29:26Z"
+  "updated_at": "2026-12-06T12:01:00Z"
 }

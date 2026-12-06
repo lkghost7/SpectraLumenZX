@@ -848,16 +848,17 @@
       e.preventDefault(); rvLock(); return;
     }
     e.preventDefault();
-    if (e.button === 0) { rvBtn |= 1; rvNetLmb = 1; }
-    else if (e.button === 2) { rvBtn |= 2; rvNetRmb = 1; }
+    // Kempston Mouse (0xFADF): бит 0 = правая кнопка, бит 1 = левая кнопка (активный 0).
+    if (e.button === 0) { rvBtn |= 2; rvNetLmb = 1; }
+    else if (e.button === 2) { rvBtn |= 1; rvNetRmb = 1; }
     if (isRaven1P()) {
       if (!zx.kempMouse) zx.kempMouse = { x: 128, y: 128, buttons: 0xFF };
       zx.kempMouse.buttons = (~rvBtn) & 0xFF;
     }
   });
   addEventListener('mouseup', e => {
-    if (e.button === 0) { rvBtn &= ~1; rvNetLmb = 0; }
-    else if (e.button === 2) { rvBtn &= ~2; rvNetRmb = 0; }
+    if (e.button === 0) { rvBtn &= ~2; rvNetLmb = 0; }
+    else if (e.button === 2) { rvBtn &= ~1; rvNetRmb = 0; }
     if (isRaven1P() && zx.kempMouse) zx.kempMouse.buttons = (~rvBtn) & 0xFF;
   });
   addEventListener('mousemove', e => {

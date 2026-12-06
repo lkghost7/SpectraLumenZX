@@ -184,9 +184,8 @@ const PLUS_PROFILES = [
     loop: 0x92A6,                     // HALT после EI (92A5): ждём ровный такт с включённым 50 Гц IM2 AY-драйвером
     loopSig: [0x76, 0xF3, 0xED, 0x4B],
     skipWaits: [[0x92A6, 0x92A7], [0x93C7, 0x93C8]],   // оба HALT главного цикла — темп ведёт PlusRunner ровно на tick
-    slowSpans: [[0x03B5, 0x03F6]],    // ROM BEEPER (золото, копание, лестницы, гибель, победа) — точный тон 3,5 МГц
     tick: 2.0,                        // 2 кадра на проход (25 Гц логики = родной темп; ползунок −30%…+30% = 17,5..32,5 Гц)
-    boost: 6,                         // разгон ЦП ×6 внутри такта (нулевые тормоза с 2 игроками и 5 стражами)
+    boost: 1,                         // родные 3,5 МГц (тик занимает ~0,5 кадра — 100% точные ROM-звуки 03B5 и 50 Гц AY без скачков cpu.t)
     maxMove: 8,
     sprites: [],
     lodeMode: true,                   // попиксельная 60–240 Гц отрисовка бегунов и стражей без color-clash
@@ -223,7 +222,7 @@ function PlusRunner(zx, prof) {
     if (prof.skipWaits) for (const sw of prof.skipWaits) tab[sw[0]] |= 1;
     if (slowSpans) for (const sp of slowSpans) { tab[sp[0]] |= 1; tab[sp[1]] |= 1; }
     if (bb) for (const a of bb.plotters) tab[a] |= 1;
-    if (prof.lodeMode) tab[0x8A55] |= 1;
+    if (prof.lodeMode) { tab[0x8A55] |= 1; tab[0x8FA1] |= 1; tab[0x920C] |= 1; tab[0x9CD3] |= 1; }
   }
   initTabs();
   let ev = null, moves = [], prevEv = null, loose = 0, next = 0, lastLoop = -1e12;
@@ -2090,6 +2089,7 @@ function PlusRunner(zx, prof) {
       if (lr && lr.phase === 1 && p2) swapOut();
       lr = null; p2 = null; inP2 = false;
       lrPrevHero = [null, null, null]; lrGuardVis = [];
+      ticks.length = 0; lastPresB = null; disp = 0;
       return false;
     }
     if (pc === 0x8FD1) {
@@ -2171,6 +2171,7 @@ function PlusRunner(zx, prof) {
       }
       if (lr.phase === 1 && p2) swapOut();
       lr.init = 0; lr.phase = 0;
+      ticks.length = 0; lastPresB = null; disp = 0;
       cpu.setState({ sp, pc: 0x9CD3 });
       return false;
     }
@@ -2521,11 +2522,20 @@ function PlusRunner(zx, prof) {
         }
       }
     }
-    if (prof.lodeMode && pc === 0x8A55 && (zx.kempston || p2keys)) {
-      cpu.setState({ a: 0, pc: 0x8A59 }); cpu.t += 10; return true;
+    if (prof.lodeMode) {
+      if (pc === 0x8A55 && (zx.kempston || p2keys)) {
+        cpu.setState({ a: 0, pc: 0x8A59 }); cpu.t += 10; return true;
+      }
+      if (!R.two && (pc === 0x8FA1 || pc === 0x920C || pc === 0x9CD3)) {
+        ticks.length = 0; lastPresB = null; disp = 0;
+        lrPrevHero = [null, null, null]; lrGuardVis = [];
+      }
     }
     if (R.two && co && coopHook(pc)) return true;
     if (pc === prof.loop && (!prof.loopSig || prof.loopSig.every((v, i) => zx.mem(pc + i) === v))) {
+      // В Lode Runner перед HALT (92A6) стоит EI (92A5), выставляющий 1-командную задержку eip=1.
+      // Сбрасываем eip=0, чтобы 50 Гц IM2-прерывание AY-музыки (73CA) срабатывало на каждом кадре!
+      if (prof.lodeMode) cpu.setState({ eip: 0 });
       const now = zx.rt(), T = prof.tick * F() / R.speed;
       if (!next || now - next > T * 2 || next - now > T * 2) { next = now; if (bb) prevBb = []; prevCam = -1; prevCamY = -1; }
       if (now < next) {                          // проход закончен раньше срока — ждём, как ждал бы медленный процессор
@@ -2662,7 +2672,9 @@ function PlusRunner(zx, prof) {
       p1Dead = p2Dead = p1Inv = p2Inv = 0; podOwner = 1; p1Cells.length = 0; ne = null; rv = null; lr = null; rvMouse = [mkRvM(), mkRvM()];
     }
     // Пока Plus сам рисует готовые кадры, построчный рендер zx.fb не нужен — экономим CPU без влияния на Z80.
-    const skipVid = R.active && ticks.length >= 2 && zx.video;
+    // За 1 кадр до выхода present() в fallback снова включаем zx.video, чтобы zx.fb всегда был свежим (без «телепорта» на старый кадр).
+    const presLim = Math.max(6, (prof.tick / R.speed) * 3) * F();
+    const skipVid = R.active && ticks.length >= 2 && zx.video && (zx.rt() - lastLoop < presLim - F());
     const kb = KB || R.keyIds;
     if (!R.two || !co || !kb) {
       if (skipVid) zx.video = false;
