@@ -4,6 +4,8 @@
 /SpectraLumenZX-*.exe
 /dev/src/netgames.js
 /dev/src/netready.js
+/EOSSDK-Win64-Shipping.dll
+/eos_creds.json
 
 # Временные и локальные файлы
 __pycache__/

@@ -459,6 +459,26 @@
     'Связь: через сервер Photon': ['Connection: via Photon server', 'Conexión: por servidor Photon'],
     'Связь: через сервер Photon — игра на троих идёт через сервер': ['Connection: via Photon server (3-player uses server)', 'Conexión: por servidor Photon (3 jugadores usa servidor)'],
     'Связь: по IP, через сервер хоста': ['Connection: by IP via host server', 'Conexión: por IP vía servidor del anfitrión'],
+    'Связь: напрямую, Epic P2P': ['Connection: direct (Epic P2P)', 'Conexión: directa (Epic P2P)'],
+    'Связь: через ретранслятор Epic': ['Connection: via Epic relay', 'Conexión: por repetidor Epic'],
+    'Связь: Epic Online Services — соединяюсь…': ['Connection: Epic Online Services — connecting…', 'Conexión: Epic Online Services — conectando…'],
+    'Связь: Epic Online Services — ждём второго игрока': ['Connection: Epic Online Services — waiting for player 2', 'Conexión: Epic Online Services — esperando al jugador 2'],
+    'Напрямую (Epic P2P)': ['Direct (Epic P2P)', 'Directo (Epic P2P)'],
+    'Через ретранслятор Epic': ['Via Epic relay', 'Por repetidor Epic'],
+    'P2P / ретранслятор': ['P2P / relay', 'P2P / repetidor'],
+    'Epic · P2P / ретранслятор': ['Epic · P2P / relay', 'Epic · P2P / repetidor'],
+    'Epic Online Services: комнаты и прямое соединение с запасным ретранслятором Epic (аккаунт Epic не нужен).': [
+      'Epic Online Services: lobbies and direct P2P with automatic Epic relay fallback (no Epic account needed).',
+      'Epic Online Services: salas y P2P directo con repetidor automático de Epic (sin cuenta de Epic).'
+    ],
+    'Epic работает только в окне программы (SpectraLumenZX.exe или ZX.cmd).': [
+      'Epic works only in the desktop app (SpectraLumenZX.exe or ZX.cmd).',
+      'Epic solo funciona en la app de escritorio (SpectraLumenZX.exe o ZX.cmd).'
+    ],
+    'Подключаюсь к Epic Online Services…': ['Connecting to Epic Online Services…', 'Conectando a Epic Online Services…'],
+    'Не получилось соединиться с Epic Online Services.': ['Could not connect to Epic Online Services.', 'No se pudo conectar a Epic Online Services.'],
+    'Не удалось запустить Epic Online Services.': ['Could not start Epic Online Services.', 'No se pudo iniciar Epic Online Services.'],
+    'Нельзя войти в свою комнату Epic с того же ПК': ['Cannot join your own Epic room from the same PC', 'No puedes unirte a tu propia sala Epic desde el mismo PC'],
     'Связь: соединяюсь напрямую…': ['Connection: connecting directly…', 'Conexión: conectando directamente…'],
     'Связь: WebRTC в этом окне недоступен — выберите Photon или По IP': ['Connection: WebRTC unavailable here — pick Photon or By IP', 'Conexión: WebRTC no disponible — elige Photon o Por IP'],
     'Через сервер Photon': ['Via Photon server', 'Por servidor Photon'],

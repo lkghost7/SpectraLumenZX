@@ -193,10 +193,10 @@ const ZX_WS_STATE = { Error: -1, Uninitialized: 0, ConnectingToNameServer: 1, Co
 class ZXWsClient {
   constructor(url) {
     this.url = url; this.st = 0; this.uid = ''; this.nick = ''; this.ws = null; this.room = null; this.rooms = [];
-    this.nr = 0; this.n = 0; this._rj = false; this.hb = 0; this.lastRx = 0;
+    this.nr = 0; this.n = 0; this._rj = false; this.hb = 0; this.lastRx = 0; this.eosInfo = null;
     const nop = () => { };
     this.onStateChange = nop; this.onError = nop; this.onRoomListUpdate = nop; this.onJoinRoom = nop;
-    this.onActorJoin = nop; this.onActorSuspend = nop; this.onActorLeave = nop; this.onEvent = nop; this.onOperationResponse = nop;
+    this.onActorJoin = nop; this.onActorSuspend = nop; this.onActorLeave = nop; this.onEvent = nop; this.onOperationResponse = nop; this.onEosInfo = nop;
   }
   static get State() { return ZX_WS_STATE; }
   setUserId(u) { this.uid = u; }
@@ -246,6 +246,8 @@ class ZXWsClient {
       try { this.onRoomListUpdate(); } catch (e) { }
       if (after) after();
     } else if (m.op === 'rooms') { this.rooms = m.list || []; try { this.onRoomListUpdate(); } catch (e) { } }
+    else if (m.op === 'hb') return;
+    else if (m.op === 'eos') { this.eosInfo = m; try { this.onEosInfo(m); } catch (e) { } return; }
     else if (m.op === 'joined') {
       this._rj = false; this.room = { name: m.code, props: m.props || {} }; this.nr = m.nr; this.n = m.n;
       this._set(S.Joined); this.onJoinRoom(!!m.created);
@@ -267,9 +269,9 @@ class ZXWsClient {
     this._set(ZX_WS_STATE.ConnectingToGameserver);
     this._tx({ op: 'join', code: code, rejoin: !!(o && o.rejoin), nick: this.nick });
   }
-  raiseEvent(ev, d) {
+  raiseEvent(ev, d, fast) {
     if (this.st !== ZX_WS_STATE.Joined) throw new Error('не в комнате');
-    this._tx({ op: 'ev', ev: ev, d: d });
+    this._tx(fast ? { op: 'ev', ev: ev, d: d, f: 1 } : { op: 'ev', ev: ev, d: d });
   }
   leaveRoom() { this._tx({ op: 'leave' }); this.room = null; this._set(ZX_WS_STATE.JoinedLobby); }
   disconnect() {

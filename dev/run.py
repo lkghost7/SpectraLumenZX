@@ -6,6 +6,7 @@
 import base64, json, os, pathlib, shutil, socket, subprocess, sys, threading, traceback, webbrowser
 import catalog          # каталог игр (PyInstaller кладёт его в exe вместе с run.py)
 import netrelay         # свой сервер для сетевой игры «По IP»
+import eosnet           # транспорт Epic Online Services (лобби + P2P/ретрансляторы)
 import updater          # автообновление без перезапуска + отправка багов и пожеланий
 
 FROZEN = getattr(sys, 'frozen', False)          # собрано в ZX.exe (PyInstaller)
@@ -251,6 +252,7 @@ def webview_dir():
             log('перенос настроек WebView2:\n' + traceback.format_exc())
     return APPDIR
 NETHOST = netrelay.Host(log)      # сервер «По IP»; при выходе закрывает проброс порта на роутере
+EOSHOST = eosnet.EosHost(log)     # транспорт Epic Online Services (лобби + P2P)
 JOBS = {}           # фоновые задания каталога
 JOB_N = 0
 
@@ -760,10 +762,11 @@ def _final_cleanup():
     """Быстрая гарантированная очистка при выходе (без зависания на UPnP или .NET/WebView2)."""
     _stop_ipc()
     _clear_instance()
-    # Закрываем проброс порта на роутере не дольше 1.5 с, чтобы закрытие окна никогда не подвисало
-    t = threading.Thread(target=lambda: NETHOST.stop(), daemon=True)
-    t.start()
-    t.join(1.5)
+    # Закрываем проброс порта на роутере и EOS-лобби не дольше 1.5 с, чтобы закрытие окна никогда не подвисало
+    t1 = threading.Thread(target=lambda: NETHOST.stop(), daemon=True)
+    t2 = threading.Thread(target=lambda: EOSHOST.shutdown(), daemon=True)
+    t1.start(); t2.start()
+    t1.join(1.5); t2.join(1.5)
     fault_log(False)
     if _TMP_CAT:
         shutil.rmtree(str(_TMP_CAT), ignore_errors=True)
@@ -914,7 +917,7 @@ def run_webview():
                 log(traceback.format_exc())
                 return {'ok': False, 'text': str(e) or e.__class__.__name__}
 
-        # ---- сетевая игра «По IP»: хост запускает у себя сервер ----
+        # ---- сетевая игра «По IP» и Epic Online Services ----
         def net(self, req):
             req = req or {}
             w = req.get('w')
@@ -923,6 +926,12 @@ def run_webview():
                     return NETHOST.start(req.get('port') or netrelay.PORT)
                 if w == 'stop':
                     return NETHOST.stop()
+                if w == 'eos_start':
+                    return EOSHOST.start()
+                if w == 'eos_stop':
+                    return EOSHOST.stop_room()
+                if w == 'eos_info':
+                    return EOSHOST.info()
                 return NETHOST.info()
             except Exception as e:
                 log(traceback.format_exc())

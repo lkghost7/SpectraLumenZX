@@ -105,6 +105,7 @@ Browse games with cover art or switch to the **All Releases** table view (author
 ### 2-Player Online Netplay (`Ctrl+N`)
 Built-in lobby with game selection, chat, synced CPU clock, automatic input-delay tuning, and optional infinite lives.
 - **WebRTC · Direct (Default):** Photon handles matchmaking, then gameplay runs peer-to-peer with automatic fallback to relay if a direct path is blocked.
+- **Epic Online Services (P2P / Relay):** Free global lobbies and direct P2P with automatic Epic relay fallback — no Epic account required (anonymous Device ID login).
 - **Photon · Relay:** Routes traffic through the Photon server.
 - **Direct IP / Self-Hosted:** Host opens a room and shares their IP (`TCP 47800`, automatic UPnP attempt; also works over Radmin VPN / ZeroTier). Self-host a relay on Linux/VPS via `python3 netrelay.py 47800`.
 
