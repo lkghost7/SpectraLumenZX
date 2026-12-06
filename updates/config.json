@@ -1,7 +1,7 @@
 {
   "repo": "lkghost7/SpectraLumenZX",
   "branch": "main",
-  "min_exe": "1.0",
+  "min_exe": "1.01",
   "feedback_url": "https://slzx-feedback.lkghost7.workers.dev",
   "exe_url": "https://github.com/lkghost7/SpectraLumenZX/releases/latest/download/SpectraLumenZX.exe"
 }

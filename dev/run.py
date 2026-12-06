@@ -937,21 +937,6 @@ def run_webview():
                 log(traceback.format_exc())
                 return {'ok': False, 'text': str(e) or e.__class__.__name__}
 
-        # ---- подгрузка сетевых и Plus-игр по требованию (из архивов с кэшем) ----
-        def pack(self, req):
-            req = req or {}
-            w = req.get('w')
-            try:
-                k = self._cat()
-                if w == 'net':
-                    return k.net_game(req.get('id'))
-                if w == 'plus':
-                    return k.plus_files(req.get('keys'))
-                return {'ok': False, 'text': 'неизвестный запрос pack'}
-            except Exception as e:
-                log(traceback.format_exc())
-                return {'ok': False, 'text': str(e) or e.__class__.__name__}
-
         def resize(self, w, h, d):
             from webview.window import FixPoint
             fix = (FixPoint.EAST if 'w' in d else FixPoint.WEST) | (FixPoint.SOUTH if 'n' in d else FixPoint.NORTH)

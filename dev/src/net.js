@@ -35,30 +35,6 @@
   const PHOTON_MAX = 18;           // из 20 CCU Photon: 18 под комнаты Photon (9×2), 2 в резерве для знакомства WebRTC
   const useEosClient = () => netMode === 'epic' || (netMode === 'rtc' && (rtcSig === 'eos' || (rtcSig === 'auto' && !!pyNet() && !eosFailed)));
   const pyNet = () => window.pywebview && window.pywebview.api && window.pywebview.api.net;
-  const pyPack = () => window.pywebview && window.pywebview.api && window.pywebview.api.pack;
-  const hasNetGameData = g => {
-    if (!g) return false;
-    if (g.plus) return !!(typeof PLUS_DATA !== 'undefined' && PLUS_DATA[g.plus]);
-    return !!g.d;
-  };
-  let loadSeq = 0;
-  async function ensureNetGame(g) {
-    if (!g) throw new Error('игра не выбрана');
-    if (hasNetGameData(g)) return;
-    if (g.plus) {
-      await api().ensurePlus(g.plus, true);
-      return;
-    }
-    const f = pyPack();
-    if (!f) throw new Error('Сетевые игры загружаются только в окне программы (SpectraLumenZX.exe или ZX.cmd).');
-    const r = await f({ w: 'net', id: g.id });
-    if (!r || !r.ok || !r.d) throw new Error((r && r.text) || 'не удалось загрузить игру');
-    g.d = r.d;
-    if (typeof NETREADY !== 'undefined') {
-      if (r.r) NETREADY[g.id] = r.r;
-      if (r.r3) NETREADY[g.id + '_3p'] = r.r3;
-    }
-  }
   let link = null, rtcTries = 0, rtcNext = 0, rtcNote = '', peerOff = false, early = [];
   // p2p — прямой канал открылся и от сигнального сервера мы отключились: дальше всё только напрямую, запасного пути нет
   let p2p = false, p2pViaEos = false, p2pLostAt = 0, p2pDropT = 0, p2pDropC = null, roomAt = 0;
@@ -406,20 +382,7 @@
       if (!host) myDev = DEVS[0];        // уточним, когда узнаем выбор хозяина
       peer = { nick: '', dev: 'sinclair1', ready: false, here: false };
       if (!host) { const r = lbc.myRoom(); const g = r.getCustomProperty('g'); if (g) pick = gameById(g); }
-      const finishJoin = () => { stage(); sendLobby(); say(''); render(); lobbyPingLoop(); };
-      if (pick && !hasNetGameData(pick)) {
-        const seq = ++loadSeq;
-        say('Загружаю игру ' + pick.t + '…'); render();
-        ensureNetGame(pick).then(() => {
-          if (seq !== loadSeq || st !== 'lobby') return;
-          finishJoin();
-        }, e => {
-          if (seq !== loadSeq) return;
-          leave(true); toPick('Не загрузилось: ' + (e && e.message || e));
-        });
-      } else {
-        finishJoin();
-      }
+      stage(); sendLobby(); say(''); render(); lobbyPingLoop();
     };
     lbc.onActorJoin = a => { if (a && lbc.myActor && a.actorNr === lbc.myActor().actorNr) return;
       if (P3()) { if (host) sendLobby(); if (!started) render(); return; }   // на троих: новичка опишет его LOBBY
@@ -505,32 +468,17 @@
     const digits = String(Math.floor(1000 + Math.random() * 9000));
     code = (netMode === 'rtc' && !P3() && useEosClient() ? 'R' : '') + digits;
     st = 'wait'; render();
-    const doCreate = () => {
-      connect(() => {
-        if (netMode === 'rtc' && !P3() && useEosClient()) { if (!code.startsWith('R')) code = 'R' + code; }
-        else if (code.startsWith('R')) code = code.slice(1);
-        lbc.myActor().setName(nick);
-        const roomMode = P3() && !useEosClient() && netMode === 'rtc' ? 'photon' : netMode;
-        lbc.createRoom(code, {
-          maxPlayers: P3() ? 3 : 2, isVisible: true, playerTTL: TTL, emptyRoomTTL: 0,
-          customGameProperties: { g: pick.id, n: nick, p: pwd ? hash4(pwd) : '', v: roomVersion(pick), m: roomMode },
-          propsListedInLobby: ['g', 'n', 'p', 'v', 'm']
-        });
+    connect(() => {
+      if (netMode === 'rtc' && !P3() && useEosClient()) { if (!code.startsWith('R')) code = 'R' + code; }
+      else if (code.startsWith('R')) code = code.slice(1);
+      lbc.myActor().setName(nick);
+      const roomMode = P3() && !useEosClient() && netMode === 'rtc' ? 'photon' : netMode;
+      lbc.createRoom(code, {
+        maxPlayers: P3() ? 3 : 2, isVisible: true, playerTTL: TTL, emptyRoomTTL: 0,
+        customGameProperties: { g: pick.id, n: nick, p: pwd ? hash4(pwd) : '', v: roomVersion(pick), m: roomMode },
+        propsListedInLobby: ['g', 'n', 'p', 'v', 'm']
       });
-    };
-    if (hasNetGameData(pick)) {
-      doCreate();
-    } else {
-      const seq = ++loadSeq;
-      say('Загружаю ' + pick.t + '…');
-      ensureNetGame(pick).then(() => {
-        if (seq !== loadSeq || st !== 'wait' || !host) return;
-        doCreate();
-      }, e => {
-        if (seq !== loadSeq) return;
-        leave(false); toPick('Не загрузилось: ' + (e && e.message || e));
-      });
-    }
+    });
   }
   function joinRoom(name, prot, targetMode, viaEos) {
     if (prot) { pendingJoin = { name: name, p: prot, m: targetMode || '', ve: viaEos }; st = 'ask'; render(); return; }
@@ -557,24 +505,8 @@
     }
     host = false; code = name; st = 'wait'; render();
     clearTimeout(joinT);
-    const doJoin = () => {
-      clearTimeout(joinT);
-      joinT = setTimeout(() => { if (!host && (st === 'wait' || (st === 'lobby' && !peer.here))) notFound(); }, (useEosClient() || modeChanged || transportChanged) ? 12000 : 7000);
-      connect(() => { lbc.myActor().setName(nick); lbc.joinRoom(name); });
-    };
-    if (!pick || hasNetGameData(pick)) {
-      doJoin();
-    } else {
-      const seq = ++loadSeq;
-      say('Загружаю ' + pick.t + '…');
-      ensureNetGame(pick).then(() => {
-        if (seq !== loadSeq || st !== 'wait' || host) return;
-        doJoin();
-      }, e => {
-        if (seq !== loadSeq) return;
-        leave(false); toPick('Не загрузилось: ' + (e && e.message || e));
-      });
-    }
+    joinT = setTimeout(() => { if (!host && (st === 'wait' || (st === 'lobby' && !peer.here))) notFound(); }, (useEosClient() || modeChanged || transportChanged) ? 12000 : 7000);
+    connect(() => { lbc.myActor().setName(nick); lbc.joinRoom(name); });
   }
   function joinWithPwd() {
     const v = ($('#netAsk').value || '').trim();
@@ -583,7 +515,6 @@
   }
   function leave(tell) {
     J('leave', tell ? 'bye' : '', st);
-    loadSeq++;
     if (tell && (lbc || p2p)) { try { send(EV.BYE, { u: uid, h: host ? 1 : 0 }); } catch (e) { } }
     const onlyStaged = staged && !started; clearTimeout(joinT);
     stopGame(); unstage();

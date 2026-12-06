@@ -931,21 +931,6 @@
       ravenInitDone = false;
     }
   }
-  async function ensurePlus(id, isTwo) {
-    const p = PLUS_PROFILES.find(x => x.id === id);
-    if (!p) throw new Error('нет Plus-игры ' + id);
-    const need = (!isTwo && p.disks1p) ? p.disks1p.slice() : [p.id];
-    const miss = need.filter(k => !PLUS_DATA[k]);
-    if (!miss.length) return;
-    const f = window.pywebview && window.pywebview.api && window.pywebview.api.pack;
-    if (!f) throw new Error('Plus-игры загружаются только в окне программы (SpectraLumenZX.exe или ZX.cmd)');
-    const r = await f({ w: 'plus', keys: miss });
-    if (!r || !r.ok || !r.files) throw new Error((r && r.text) || 'не удалось загрузить Plus-игру');
-    for (const k of miss) {
-      if (!r.files[k]) throw new Error('в архиве нет файла ' + k);
-      PLUS_DATA[k] = r.files[k];
-    }
-  }
   // mode: 'plus' — один, 'two' — вдвоём на одном ПК (второй на 6–0), 'net' — вдвоём по сети, 'orig' — без улучшений.
   // В сети машина обязана быть одинаковой у обоих: модель «авто» (Pentagon), 128 КБ, темп ×1 — свои настройки не учитываются.
   function startPlus(p, mode, slot, netSpeed) {
@@ -1059,15 +1044,8 @@
         const name = el('h3', '', p.title + ' Plus');
         const btns = el('div', 'plusBtns');
         const go = el('button', 'pill plusGo', 'Играть Plus'), orig = el('button', 'pill', 'Оригинал');
-        const launch = async mode => {
-          plusWin(false);
-          const need = (p.disks1p && (!PLUS_DATA[p.disks1p[0]] || !PLUS_DATA[p.disks1p[1]])) || (!p.disks1p && !PLUS_DATA[p.id]);
-          if (need) toast('Загружаю ' + p.title + ' Plus…');
-          try { await ensurePlus(p.id, false); startPlus(p, mode); }
-          catch (e) { toast('Не запустилось: ' + (e.message || e), true); console.error(e); }
-        };
-        go.onclick = () => launch('plus');
-        orig.onclick = () => launch('orig');
+        go.onclick = () => { plusWin(false); try { startPlus(p, 'plus'); } catch (e) { toast('Не запустилось: ' + e.message, true); console.error(e); } };
+        orig.onclick = () => { plusWin(false); try { startPlus(p, 'orig'); } catch (e) { toast('Не запустилось: ' + e.message, true); console.error(e); } };
         orig.title = 'Та же игра без улучшений — для сравнения';
         btns.append(go, orig);
         const tempo = el('div', 'plusTempo'), tl = el('span', 'plusTl', 'Темп'), tv = el('b', 'plusTv', tempoTxt(plusVal(p.id)));
@@ -2145,7 +2123,6 @@
       draw();
     },
     plusOn: () => !!(plus && plus.on),
-    ensurePlus: (id, isTwo) => ensurePlus(id, !!isTwo),
     plusStart: (id, slot, speed) => { const p = PLUS_PROFILES.find(x => x.id === id); if (!p) throw new Error('нет Plus-игры ' + id); startPlus(p, 'net', slot, speed); },
     audioPush: () => { zx.sound = true; if (audioOK()) pushAudio(); },
     status: s => status(s),

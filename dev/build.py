@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-import base64, datetime, gzip, hashlib, json, pathlib, re, sys
+import base64, datetime, gzip, hashlib, json, pathlib, sys
 
 S = pathlib.Path(__file__).resolve().parent
 ROOT = S.parent if (S.parent / 'run.py').exists() else S / 'dist'
@@ -32,7 +32,7 @@ def read_cfg():
     return cfg
 
 
-def build(notes=None, full=False):
+def build(notes=None):
     ver = read_ver()
     cfg = read_cfg()
     repo = cfg.get('repo', 'lkghost7/SpectraLumenZX')
@@ -46,14 +46,18 @@ def build(notes=None, full=False):
     core = core.replace("if (typeof module !== 'undefined')", "if (false)")
 
     b = lambda f: base64.b64encode((S / 'rom' / f).read_bytes()).decode()
-    # По умолчанию в ZX.html кладём только иконки Plus (*_pic), а сами образы игр грузятся по требованию из PlusGamesZX.zip
-    # (--full — старый оффлайн-режим со всеми встроенными образами).
+    # Новые компактные Plus-игры кладём в core (плюс в bundle.json.gz), чтобы старые .exe получали их без пересборки
+    HOT_PLUS = {'lode'}
     plusd = {}
+    plus_hot = {}
     for f in sorted((S / 'plus').glob('*')):
+        dst = plus_hot if f.stem in HOT_PLUS else plusd
         if f.suffix.lower() == '.png':
-            plusd[f.stem + '_pic'] = base64.b64encode(f.read_bytes()).decode()
-        elif full and f.suffix.lower() in ('.scl', '.trd', '.tap', '.tzx', '.z80', '.sna', '.fdi', '.fdz'):
-            plusd[f.stem] = base64.b64encode(f.read_bytes()).decode()
+            dst[f.stem + '_pic'] = base64.b64encode(f.read_bytes()).decode()
+        elif f.suffix.lower() in ('.scl', '.trd', '.tap', '.tzx', '.z80', '.sna', '.fdi', '.fdz'):
+            dst[f.stem] = base64.b64encode(f.read_bytes()).decode()
+    if plus_hot:
+        core = 'if (typeof PLUS_DATA !== "undefined") Object.assign(PLUS_DATA, ' + json.dumps(plus_hot) + ');\n' + core
 
     roms = (
         'const PLUS_DATA=' + json.dumps(plusd) + ';\n'
@@ -93,19 +97,10 @@ def build(notes=None, full=False):
         + (S / 'src' / 'netcheats.js').read_text(encoding='utf8') + '\n'
         + (S / 'src' / 'net.js').read_text(encoding='utf8')
     )
-    if full:
-        net_data = (
-            (S / 'src' / 'netgames.js').read_text(encoding='utf8') + '\n'
-            + (S / 'src' / 'netready.js').read_text(encoding='utf8')
-        )
-    else:
-        ng_txt = (S / 'src' / 'netgames.js').read_text(encoding='utf8')
-        ng = json.loads(re.search(r'\[.*\]', ng_txt, re.S).group(0))
-        slim_ng = [{k: v for k, v in g.items() if k != 'd'} for g in ng]
-        net_data = (
-            'const NETGAMES=' + json.dumps(slim_ng, ensure_ascii=False, separators=(',', ':')) + ';\n'
-            + 'const NETREADY={};'
-        )
+    net_data = (
+        (S / 'src' / 'netgames.js').read_text(encoding='utf8') + '\n'
+        + (S / 'src' / 'netready.js').read_text(encoding='utf8')
+    )
 
     # Inject build-time version & update/feedback config
     build_meta = json.dumps({
@@ -184,4 +179,4 @@ if __name__ == '__main__':
         i = sys.argv.index('--notes')
         if i + 1 < len(sys.argv):
             notes_arg = sys.argv[i + 1]
-    build(notes_arg, full='--full' in sys.argv)
+    build(notes_arg)

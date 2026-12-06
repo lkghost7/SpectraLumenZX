@@ -27,10 +27,6 @@ def build(png):
         extra += ['--add-binary', str(ROOT / 'EOSSDK-Win64-Shipping.dll') + ';.']
     if (ROOT / 'eos_creds.json').is_file():
         extra += ['--add-data', str(ROOT / 'eos_creds.json') + ';.']
-    for idx_name in ('netindex.json.gz', 'plusindex.json.gz'):
-        idx_p = ROOT / 'updates' / idx_name
-        if idx_p.is_file():
-            extra += ['--add-data', str(idx_p) + ';.']
     subprocess.check_call([sys.executable, '-m', 'PyInstaller', '--noconfirm', '--clean', '--onefile', '--noconsole', '--name', name,
                            '--icon', str(ico), '--add-data', str(ROOT / 'ZX.html') + ';.', '--add-data', str(ico) + ';.',
                            '--add-data', str(ROOT / 'catindex.json.gz') + ';.',
