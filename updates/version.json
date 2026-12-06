@@ -1,12 +1,12 @@
 {
-  "version": "0.98",
-  "min_exe": "0.93",
-  "bundle_url": "https://raw.githubusercontent.com/lkghost7/SpectraLumenZX/v0.98/updates/bundle.json.gz",
+  "version": "1.0",
+  "min_exe": "1.0",
+  "bundle_url": "https://raw.githubusercontent.com/lkghost7/SpectraLumenZX/v1.0/updates/bundle.json.gz",
   "bundle_fallback_url": "https://raw.githubusercontent.com/lkghost7/SpectraLumenZX/main/updates/bundle.json.gz",
-  "sha256": "3b1d2cfc293d3833abca11f0c7de6cb0d7058c547a6b312419a149b503b48aab",
-  "size": 431298,
-  "notes": "Epic (EOS) сделан способом связи по умолчанию и первым в списке",
+  "sha256": "2dac9d88eae98a221d1208511283f85b3d380efc621e26fcf271f632f1cc9b7a",
+  "size": 385968,
+  "notes": "Облегчённая сборка v1.0: сетевые и Plus-игры вынесены в облачные архивы (HTTP Range + кэш), .exe и ZX.html стали намного легче и быстрее",
   "feedback_url": "https://slzx-feedback.lkghost7.workers.dev",
   "exe_url": "https://github.com/lkghost7/SpectraLumenZX/releases/latest/download/SpectraLumenZX.exe",
-  "updated_at": "2026-12-06T20:30:30Z"
+  "updated_at": "2026-12-06T21:34:39Z"
 }

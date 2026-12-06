@@ -11,6 +11,12 @@ URL = 'https://github.com/lkghost888-a11y/zx-games/releases/download/v1/GamesZX.
 ALL_URL = 'https://github.com/lkghost888-a11y/zx-games/releases/download/v2/GamesZX.zip'
 ALL_IDX_FILE = 'catall.json.gz'
 ALL_IDX_URL = 'https://raw.githubusercontent.com/lkghost7/SpectraLumenZX/main/updates/catall.json.gz'
+NET_URL = 'https://github.com/lkghost888-a11y/zx-games/releases/download/v3/NetGamesZX.zip'
+NET_IDX_FILE = 'netindex.json.gz'
+NET_IDX_URL = 'https://raw.githubusercontent.com/lkghost7/SpectraLumenZX/main/updates/netindex.json.gz'
+PLUS_URL = 'https://github.com/lkghost888-a11y/zx-games/releases/download/v3/PlusGamesZX.zip'
+PLUS_IDX_FILE = 'plusindex.json.gz'
+PLUS_IDX_URL = 'https://raw.githubusercontent.com/lkghost7/SpectraLumenZX/main/updates/plusindex.json.gz'
 ROOT = 'GamesZX/'
 SECTIONS = ['Russian', 'Demo', 'Translate', 'Remix', '123'] + [chr(c) for c in range(65, 91)]
 # сводные разделы: EN — всё латинское (0–9 и A–Z), ALL — вообще всё
@@ -35,6 +41,8 @@ class Catalog:
         self.all_idx = None                      # индекс полного архива всех релизов (v2)
         self.all_url = ALL_URL
         self.all_direct = None; self.all_direct_t = 0
+        self.pack_idx = {}                       # 'net' | 'plus' -> загруженный индекс
+        self.pack_direct = {}                    # 'net' | 'plus' -> (direct_url, ts)
         self.pool = []; self.plock = threading.Lock()   # открытые соединения: повторно, без новых рукопожатий
         self.ui_at = 0                           # когда окно последний раз просило картинки — фоновая докачка уступает
         os.makedirs(os.path.join(self.dir, 'games'), exist_ok=True)
@@ -713,3 +721,240 @@ class Catalog:
         except OSError:
             pass
         return {'ok': True, 'name': archive, 'data': base64.b64encode(data).decode('ascii'), 'cached': False}
+
+    # ---------- пакеты сетевых (NetGamesZX.zip) и Plus-игр (PlusGamesZX.zip) ----------
+    def _pack_cfg(self, kind):
+        if kind == 'plus':
+            return PLUS_IDX_FILE, PLUS_IDX_URL, 'PlusGamesZX.zip', PLUS_URL, 'files'
+        return NET_IDX_FILE, NET_IDX_URL, 'NetGamesZX.zip', NET_URL, 'games'
+
+    def _pack_load_index(self, kind, force_net=False):
+        if not force_net and kind in self.pack_idx:
+            return self.pack_idx[kind]
+        import gzip
+        idx_file, idx_url, _zip_name, default_url, map_key = self._pack_cfg(kind)
+        if not force_net:
+            for d in self._all_search_dirs():
+                p = os.path.join(d, idx_file)
+                if os.path.isfile(p):
+                    try:
+                        with gzip.open(p, 'rb') as f:
+                            j = json.loads(f.read().decode('utf-8'))
+                        if isinstance(j, dict) and map_key in j:
+                            j.setdefault('url', default_url)
+                            self.pack_idx[kind] = j
+                            return j
+                    except Exception:
+                        continue
+        req = urllib.request.Request(idx_url, headers=UA)
+        with urllib.request.urlopen(req, timeout=TIMEOUT, context=_CTX) as f:
+            raw = f.read()
+        try:
+            with open(os.path.join(self.dir, idx_file), 'wb') as out:
+                out.write(raw)
+        except OSError:
+            pass
+        j = json.loads(gzip.decompress(raw).decode('utf-8'))
+        j.setdefault('url', default_url)
+        self.pack_idx[kind] = j
+        return j
+
+    def _pack_local_zip(self, zip_name, expected_size=0):
+        cands = []
+        for d in self._all_search_dirs():
+            cands.append(os.path.join(d, 'netpacks', zip_name))
+            cands.append(os.path.join(d, zip_name))
+        for p in cands:
+            if os.path.isfile(p):
+                try:
+                    sz = os.path.getsize(p)
+                    if not expected_size or sz == expected_size:
+                        return p
+                except OSError:
+                    pass
+        return None
+
+    def _pack_resolve(self, kind, base_url):
+        cur = self.pack_direct.get(kind)
+        if cur and time.time() - cur[1] < 240:
+            return cur[0]
+        url = base_url
+        for _ in range(6):
+            u = urllib.parse.urlsplit(url)
+            c = self._conn(u.hostname)
+            try:
+                c.request('GET', u.path + ('?' + u.query if u.query else ''), headers=dict(UA, Range='bytes=0-0'))
+                r = c.getresponse(); r.read()
+            except Exception:
+                c.close(); raise
+            if r.status in (301, 302, 303, 307, 308) and r.getheader('Location'):
+                self._give(u.hostname, c)
+                url = urllib.parse.urljoin(url, r.getheader('Location'))
+                continue
+            self._give(u.hostname, c)
+            if r.status == 404:
+                raise IOError('архив ещё не загружен на GitHub')
+            if r.status != 206:
+                raise IOError('HTTP %d' % r.status)
+            break
+        self.pack_direct[kind] = (url, time.time())
+        return url
+
+    def _pack_http_range(self, kind, base_url, a, b, label=''):
+        for _ in range(2):
+            try:
+                url = self._pack_resolve(kind, base_url)
+                u = urllib.parse.urlsplit(url)
+                c = self._conn(u.hostname)
+                try:
+                    c.request('GET', u.path + ('?' + u.query if u.query else ''), headers=dict(UA, Range='bytes=%d-%d' % (a, b)))
+                    r = c.getresponse()
+                    if r.status != 206:
+                        r.read(); c.close()
+                        self.pack_direct.pop(kind, None)
+                        raise IOError('HTTP %d' % r.status)
+                    buf = self._pull(r, b - a + 1, label, None)
+                    if r.will_close:
+                        c.close()
+                    else:
+                        self._give(u.hostname, c)
+                    return buf
+                except Exception:
+                    c.close(); raise
+            except IOError as e:
+                if 'ещё не загружен' in str(e):
+                    raise
+            except Exception:
+                pass
+        req = urllib.request.Request(base_url, headers=dict(UA, Range='bytes=%d-%d' % (a, b)))
+        try:
+            with urllib.request.urlopen(req, timeout=TIMEOUT, context=_CTX) as f:
+                return self._pull(f, b - a + 1, label, None)
+        except urllib.error.HTTPError as e:
+            if e.code == 404:
+                raise IOError('архив ещё не загружен на GitHub')
+            raise
+
+    def _pack_read_entry(self, kind, idx, off, csz, label=''):
+        _idx_file, _idx_url, zip_name, default_url, _mk = self._pack_cfg(kind)
+        local = self._pack_local_zip(zip_name, int(idx.get('size') or 0))
+        if local:
+            with open(local, 'rb') as f:
+                f.seek(off)
+                raw = f.read(csz + 160)
+            src = 'local'
+        else:
+            base_url = idx.get('url') or default_url
+            raw = self._pack_http_range(kind, base_url, off, off + csz + 160, label)
+            src = 'remote'
+        if raw[:4] != b'PK\x03\x04':
+            raise IOError('повреждён заголовок записи в архиве')
+        meth = struct.unpack('<H', raw[8:10])[0]
+        fn, ex = struct.unpack('<HH', raw[26:30])
+        pos = 30 + fn + ex
+        comp = raw[pos:pos + csz]
+        if len(comp) < csz:
+            if local:
+                with open(local, 'rb') as f:
+                    f.seek(off + pos)
+                    comp = f.read(csz)
+            else:
+                base_url = idx.get('url') or default_url
+                comp += self._pack_http_range(kind, base_url, off + pos + len(comp), off + pos + csz - 1, label)
+        data = zlib.decompress(comp, -15) if meth == 8 else comp
+        return data, src
+
+    def _pack_clean_old(self, folder, prefix, keep_name):
+        try:
+            for fn in os.listdir(folder):
+                if fn.startswith(prefix) and fn != keep_name:
+                    try:
+                        os.remove(os.path.join(folder, fn))
+                    except OSError:
+                        pass
+        except OSError:
+            pass
+
+    def net_game(self, gid):
+        gid = self._safe(str(gid or ''))
+        if not gid:
+            return {'ok': False, 'text': 'не указан id сетевой игры'}
+        idx = self._pack_load_index('net', force_net=False)
+        ent = (idx.get('games') or {}).get(gid)
+        if not ent:
+            try:
+                idx = self._pack_load_index('net', force_net=True)
+                ent = (idx.get('games') or {}).get(gid)
+            except Exception:
+                pass
+        if not ent:
+            return {'ok': False, 'text': 'сетевая игра не найдена в индексе: ' + gid}
+        off, csz = int(ent[0]), int(ent[1])
+        sha = self._safe(str(ent[2] if len(ent) > 2 else '0'))
+        cdir = os.path.join(self.dir, 'net')
+        os.makedirs(cdir, exist_ok=True)
+        fname = f'{gid}_{sha}.json'
+        cp = os.path.join(cdir, fname)
+        if os.path.isfile(cp):
+            try:
+                with open(cp, 'rb') as f:
+                    obj = json.loads(f.read().decode('utf-8'))
+                if obj.get('d'):
+                    return {'ok': True, 'id': gid, 'd': obj['d'], 'r': obj.get('r') or '', 'r3': obj.get('r3') or '', 'cached': True}
+            except Exception:
+                pass
+        raw, src = self._pack_read_entry('net', idx, off, csz, gid)
+        obj = json.loads(raw.decode('utf-8'))
+        try:
+            self._pack_clean_old(cdir, gid + '_', fname)
+            with open(cp, 'wb') as f:
+                f.write(raw)
+        except OSError:
+            pass
+        return {'ok': True, 'id': gid, 'd': obj['d'], 'r': obj.get('r') or '', 'r3': obj.get('r3') or '', 'cached': False, 'source': src}
+
+    def plus_files(self, keys):
+        if isinstance(keys, str):
+            keys = [keys]
+        keys = [self._safe(str(k or '')) for k in (keys or []) if k]
+        if not keys:
+            return {'ok': False, 'text': 'не указаны файлы Plus-игры'}
+        idx = self._pack_load_index('plus', force_net=False)
+        fmap = idx.get('files') or {}
+        if any(k not in fmap for k in keys):
+            try:
+                idx = self._pack_load_index('plus', force_net=True)
+                fmap = idx.get('files') or {}
+            except Exception:
+                pass
+        cdir = os.path.join(self.dir, 'plus')
+        os.makedirs(cdir, exist_ok=True)
+        out = {}
+        all_cached = True
+        src_used = 'cache'
+        for k in keys:
+            ent = fmap.get(k)
+            if not ent:
+                return {'ok': False, 'text': 'файл Plus не найден в индексе: ' + k}
+            off, csz = int(ent[0]), int(ent[1])
+            sha = self._safe(str(ent[2] if len(ent) > 2 else '0'))
+            fname = f'{k}_{sha}.bin'
+            cp = os.path.join(cdir, fname)
+            if os.path.isfile(cp):
+                try:
+                    with open(cp, 'rb') as f:
+                        out[k] = base64.b64encode(f.read()).decode('ascii')
+                    continue
+                except Exception:
+                    pass
+            raw, src = self._pack_read_entry('plus', idx, off, csz, k)
+            all_cached = False
+            src_used = src
+            try:
+                self._pack_clean_old(cdir, k + '_', fname)
+                with open(cp, 'wb') as f:
+                    f.write(raw)
+            except OSError:
+                pass
+            out[k] = base64.b64encode(raw).decode('ascii')
+        return {'ok': True, 'files': out, 'cached': all_cached, 'source': src_used}

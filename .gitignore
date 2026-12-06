@@ -6,6 +6,7 @@
 /dev/src/netready.js
 /EOSSDK-Win64-Shipping.dll
 /eos_creds.json
+/netpacks/
 
 # Временные и локальные файлы
 __pycache__/
