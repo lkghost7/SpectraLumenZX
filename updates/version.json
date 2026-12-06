@@ -1,12 +1,12 @@
 {
-  "version": "0.88",
+  "version": "0.89",
   "min_exe": "0.88",
-  "bundle_url": "https://raw.githubusercontent.com/lkghost7/SpectraLumenZX/v0.88/updates/bundle.json.gz",
+  "bundle_url": "https://raw.githubusercontent.com/lkghost7/SpectraLumenZX/v0.89/updates/bundle.json.gz",
   "bundle_fallback_url": "https://raw.githubusercontent.com/lkghost7/SpectraLumenZX/main/updates/bundle.json.gz",
-  "sha256": "c774f41dbda881481febb9c9d63826cd8a4de35b4982a47b9de53988c3234b31",
-  "size": 421736,
-  "notes": "Сетевая игра через Epic Online Services: бесплатные лобби и P2P с автоматическим ретранслятором Epic (без аккаунта Epic)",
+  "sha256": "60f75c6c53d98b8617e80ae2b9665aebcadc7d7aeaefe3c42cf05e454a16c926",
+  "size": 422890,
+  "notes": "Единый список комнат (Epic, WebRTC и Photon видны вместе с автопереключением по клику) и точный текст ошибки при входе в свою комнату Epic",
   "feedback_url": "https://slzx-feedback.lkghost7.workers.dev",
   "exe_url": "https://github.com/lkghost7/SpectraLumenZX/releases/latest/download/SpectraLumenZX.exe",
-  "updated_at": "2026-12-06T17:56:37Z"
+  "updated_at": "2026-12-06T18:10:13Z"
 }

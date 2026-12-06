@@ -29,6 +29,7 @@
   let netMode = lsGet('zx.netmode', 'rtc'); if (!MODES.some(m => m.k === netMode && !m.off)) netMode = 'rtc';
   let ipRole = '', ipAddr = lsGet('zx.netip', ''), ipInfo = null, ipPoll = 0, modeMenu = null;
   let eosPort = 0, eosProm = null, eosErr = '', eosInfo = null;
+  let peekC = null, peekKind = '', peekRooms = [];
   const pyNet = () => window.pywebview && window.pywebview.api && window.pywebview.api.net;
   let link = null, rtcTries = 0, rtcNext = 0, rtcNote = '', peerOff = false, early = [];
   // p2p — прямой канал открылся и от Photon мы отключились: дальше всё только напрямую, запасного пути нет
@@ -284,7 +285,10 @@
     lbc.__born = performance.now();
     lbc.onOperationResponse = (err, msg, op) => {
       if (err && mode === 'redo' && (op === OP_JOIN || op === OP_CREATE)) redoFail(err, msg);
-      else if (err && op === OP_JOIN && st === 'wait' && !host) notFound();      // комнаты уже нет
+      else if (err && op === OP_JOIN && st === 'wait' && !host) {
+        if (err === 32746 && msg) { leave(false); toPick(msg); }
+        else notFound();      // комнаты уже нет
+      }
     };
     const S = ST();
     let done = false;
@@ -381,6 +385,7 @@
   // ---------- комната ----------
   function createRoom(withPwd) {
     if (!pick) return;
+    peekDrop();
     pwd = withPwd ? ($('#netPwd').value || '').trim() : '';
     host = true; code = String(Math.floor(1000 + Math.random() * 9000));
     st = 'wait'; render();
@@ -388,13 +393,21 @@
       lbc.myActor().setName(nick);
       lbc.createRoom(code, {
         maxPlayers: P3() ? 3 : 2, isVisible: true, playerTTL: TTL, emptyRoomTTL: 0,
-        customGameProperties: { g: pick.id, n: nick, p: pwd ? hash4(pwd) : '', v: roomVersion(pick) },
-        propsListedInLobby: ['g', 'n', 'p', 'v']
+        customGameProperties: { g: pick.id, n: nick, p: pwd ? hash4(pwd) : '', v: roomVersion(pick), m: netMode },
+        propsListedInLobby: ['g', 'n', 'p', 'v', 'm']
       });
     });
   }
-  function joinRoom(name, prot) {
-    if (prot) { pendingJoin = { name: name, p: prot }; st = 'ask'; render(); return; }
+  function joinRoom(name, prot, targetMode) {
+    if (prot) { pendingJoin = { name: name, p: prot, m: targetMode || '' }; st = 'ask'; render(); return; }
+    peekDrop();
+    if (targetMode && targetMode !== netMode && MODES.some(x => x.k === targetMode && !x.off)) {
+      if (netMode === 'ip' && ipRole === 'host') ipStopHost(true);
+      if (netMode === 'epic' && pyNet()) { try { pyNet()({ w: 'eos_stop' }); } catch (e) { } }
+      dropClient(); rooms = []; lastErr = ''; eosErr = ''; netMode = targetMode; lsSet('zx.netmode', targetMode); ipRole = '';
+      modeBtnUpd();
+      api().toast('Способ связи: ' + MODES.find(x => x.k === targetMode).t);
+    }
     host = false; code = name; st = 'wait'; render();
     clearTimeout(joinT);
     joinT = setTimeout(() => { if (!host && (st === 'wait' || (st === 'lobby' && !peer.here))) notFound(); }, netMode === 'epic' ? 12000 : 5000);
@@ -403,7 +416,7 @@
   function joinWithPwd() {
     const v = ($('#netAsk').value || '').trim();
     if (hash4(v) !== pendingJoin.p) { say('Пароль не подошёл.'); return; }
-    const n = pendingJoin.name; pendingJoin = null; joinRoom(n, null);
+    const n = pendingJoin.name, tm = pendingJoin.m || ''; pendingJoin = null; joinRoom(n, null, tm);
   }
   function leave(tell) {
     J('leave', tell ? 'bye' : '', st);
@@ -1576,33 +1589,101 @@
     if (extra.length) body.appendChild(el('div', 'note', extra.join(' ')));
   }
 
-  // список открытых комнат: обновляется сам, листается
+  // ---------- фоновый просмотр комнат второго транспорта (единый список Epic + WebRTC/Photon) ----------
+  function peekDrop() {
+    const c = peekC; peekC = null; peekKind = ''; peekRooms = [];
+    if (c) {
+      c.onStateChange = () => { }; c.onRoomListUpdate = () => { }; c.onError = () => { };
+      try { c.disconnect(); } catch (e) { }
+    }
+  }
+  function peekSync() {
+    if (st !== 'pick' || !isOpen() || netMode === 'ip') { if (peekC || peekRooms.length) peekDrop(); return; }
+    const want = netMode === 'epic' ? (window.Photon ? 'photon' : '') : (pyNet() ? 'epic' : '');
+    if (!want) { if (peekC || peekRooms.length) peekDrop(); return; }
+    if (peekKind && peekKind !== want) peekDrop();
+    if (want === 'epic') {
+      if (!eosPort) {
+        if (!eosProm) eosEnsure().then(p => { if (p && st === 'pick' && isOpen() && netMode !== 'epic' && netMode !== 'ip') peekSync(); });
+        return;
+      }
+      if (!peekC) {
+        const c = new ZXWsClient('ws://127.0.0.1:' + eosPort);
+        peekC = c; peekKind = 'epic';
+        c.onRoomListUpdate = () => { if (peekC === c) { peekRooms = c.availableRooms(); updRooms(); } };
+        c.onStateChange = s => {
+          if (peekC !== c) return;
+          if (s === ZXWsClient.State.Disconnected || s === ZXWsClient.State.Error) { peekC = null; peekKind = ''; peekRooms = []; updRooms(); }
+        };
+        c.connectToRegionMaster();
+      } else if (peekC.state() === ZXWsClient.State.JoinedLobby) {
+        peekRooms = peekC.availableRooms();
+      }
+    } else if (want === 'photon') {
+      const P = window.Photon; if (!P) return;
+      const PS = P.LoadBalancing.LoadBalancingClient.State;
+      if (!peekC) {
+        const c = new P.LoadBalancing.LoadBalancingClient(P.ConnectionProtocol.Wss, APP_ID, '1.0');
+        peekC = c; peekKind = 'photon';
+        c.onRoomListUpdate = () => { if (peekC === c) { peekRooms = c.availableRooms(); updRooms(); } };
+        c.onStateChange = s => {
+          if (peekC !== c) return;
+          if (s === PS.Disconnected || s === PS.Error) { peekC = null; peekKind = ''; peekRooms = []; updRooms(); }
+        };
+        c.connectToRegionMaster(REGION);
+      } else if (peekC.state() === PS.JoinedLobby) {
+        peekRooms = peekC.availableRooms();
+      }
+    }
+  }
+
+  // список открытых комнат: обновляется сам, листается (объединяет WebRTC/Photon и Epic)
   function fillRooms(list) {
     list.innerHTML = '';
-    const open = (rooms || []).filter(r => {
-      const game = r.getCustomProperty && gameById(r.getCustomProperty('g'));
-      return game && r.getCustomProperty('v') === roomVersion(game) && (r.playerCount | 0) >= 1 && (r.playerCount | 0) < (game.players === 3 ? 3 : 2);
-    });
-    if (!open.length) list.appendChild(el('div', 'note', netMode === 'ip'
+    const primarySrc = netMode === 'ip' ? 'ip' : netMode === 'epic' ? 'epic' : 'photon';
+    const merged = [];
+    const seen = new Set();
+    const pushRooms = (arr, src) => {
+      for (const r of (arr || [])) {
+        const game = r.getCustomProperty && gameById(r.getCustomProperty('g'));
+        if (!game || r.getCustomProperty('v') !== roomVersion(game)) continue;
+        const pc = r.playerCount | 0;
+        if (pc < 1 || pc >= (game.players === 3 ? 3 : 2)) continue;
+        const key = src + ':' + r.name;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        merged.push({ r, src, game });
+      }
+    };
+    pushRooms(rooms, primarySrc);
+    if (netMode !== 'ip' && peekKind && peekKind !== primarySrc) pushRooms(peekRooms, peekKind);
+    if (!merged.length) list.appendChild(el('div', 'note', netMode === 'ip'
       ? (!ipUrl() ? 'Введите адрес хоста и нажмите «Подключиться».' : lbc && lbc.isConnectedToMaster() ? 'Хост ещё не создал комнату — список обновляется сам.' : 'Подключаюсь к хосту…')
       : netMode === 'epic'
       ? (eosErr ? '✗ ' + eosErr : lbc && lbc.isConnectedToMaster() ? 'Пока никто не играет — список обновляется сам.' : 'Подключаюсь к Epic Online Services…')
       : lbc ? 'Пока никто не играет — список обновляется сам.' : 'Ищу комнаты…'));
-    for (const r2 of open) {
-      const g = gameById(r2.getCustomProperty('g')), prot = r2.getCustomProperty('p');
+    for (const item of merged) {
+      const r2 = item.r, g = item.game, prot = r2.getCustomProperty('p'), rm = r2.getCustomProperty('m') || '';
+      const targetMode = item.src === 'epic' ? 'epic' : item.src === 'ip' ? 'ip' : (rm === 'photon' ? 'photon' : (netMode === 'photon' ? 'photon' : 'rtc'));
       const row = el('button', 'netRoom');
       const im = el('div', 'netRoomPic'); if (g) im.style.backgroundImage = 'url(data:image/png;base64,' + g.ic + ')';
       row.appendChild(im);
       row.appendChild(el('div', 'netName', (r2.getCustomProperty('n') || 'Игрок') + ' · ' + (g ? g.t : '?')));
       row.appendChild(el('div', 'netNote', (prot ? 'с паролем · ' : '') + 'игроков ' + r2.playerCount + ' из ' + (g && g.players === 3 ? 3 : 2)));
-      row.onclick = () => { pick = g; joinRoom(r2.name, prot); };
+      if (item.src !== 'ip') {
+        const tag = el('span', 'netRoomTag', item.src === 'epic' ? 'Epic' : rm === 'photon' ? 'Photon' : 'WebRTC');
+        tag.dataset.k = item.src === 'epic' ? 'epic' : rm === 'photon' ? 'srv' : 'rtc';
+        row.appendChild(tag);
+      }
+      row.onclick = () => { pick = g; joinRoom(r2.name, prot, targetMode); };
       list.appendChild(row);
     }
   }
   function updRooms() { const l = $('#netRoomsList'); if (l && st === 'pick') fillRooms(l); updIpNote(); }
   // пока открыт список — держим связь с сервером и обновляем комнаты
   function roomTick() {
-    if (st !== 'pick' || !isOpen()) return;
+    if (st !== 'pick' || !isOpen()) { if (peekC) peekDrop(); return; }
+    peekSync();
     if (netMode === 'ip' ? !ipUrl() : netMode === 'epic' ? !pyNet() : !window.Photon) return;
     const S = ST();
     let s0 = null; try { s0 = lbc ? lbc.state() : null; } catch (e) { }
@@ -1892,7 +1973,7 @@
     if (inRoom()) return;
     if (netMode === 'ip' && ipRole === 'host') ipStopHost(true);
     if (netMode === 'epic' && pyNet()) { try { pyNet()({ w: 'eos_stop' }); } catch (e) { } }
-    dropClient(); rooms = []; lastErr = ''; eosErr = ''; netMode = k; lsSet('zx.netmode', k); ipRole = '';
+    peekDrop(); dropClient(); rooms = []; lastErr = ''; eosErr = ''; netMode = k; lsSet('zx.netmode', k); ipRole = '';
     st = 'pick'; render(); say(''); refreshRooms(); netStatus();
     api().toast('Способ связи: ' + MODES.find(x => x.k === k).t);
   }
@@ -1999,7 +2080,7 @@
   }
 
   function open() { if (api().unlockMouse) api().unlockMouse(); if (!nick) nick = makeNick(); render(); box.classList.add('show'); if (st === 'pick') refreshRooms(); }
-  function close() { if (box) box.classList.remove('show'); closeModeMenu(); }
+  function close() { if (box) box.classList.remove('show'); closeModeMenu(); peekDrop(); }
   const isOpen = () => !!box && box.classList.contains('show');
 
   const b = $('#bNet'); if (b) b.onclick = () => (isOpen() ? close() : open());
