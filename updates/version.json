@@ -1,12 +1,12 @@
 {
-  "version": "1.04",
+  "version": "1.05",
   "min_exe": "1.01",
-  "bundle_url": "https://raw.githubusercontent.com/lkghost7/SpectraLumenZX/v1.04/updates/bundle.json.gz",
+  "bundle_url": "https://raw.githubusercontent.com/lkghost7/SpectraLumenZX/v1.05/updates/bundle.json.gz",
   "bundle_fallback_url": "https://raw.githubusercontent.com/lkghost7/SpectraLumenZX/main/updates/bundle.json.gz",
-  "sha256": "9f14e2f94942ca011a84281c6b5190bdc35b0015efd8ff93cb96b33bd9983be2",
-  "size": 433227,
-  "notes": "Каталог игр: убрано моргание и просвечивание темы при переключении букв — плавная подмена списка",
+  "sha256": "9bdfce069e003ab36ffa54b01083cde9ecb6cb918719113f982e0e5f1ddbdc21",
+  "size": 433071,
+  "notes": "Kempston Mouse перенесена в окно «Настройки» (включена по умолчанию) и убрана из нижней панели",
   "feedback_url": "https://slzx-feedback.lkghost7.workers.dev",
   "exe_url": "https://github.com/lkghost7/SpectraLumenZX/releases/latest/download/SpectraLumenZX.exe",
-  "updated_at": "2026-12-06T23:02:05Z"
+  "updated_at": "2026-12-06T23:36:01Z"
 }

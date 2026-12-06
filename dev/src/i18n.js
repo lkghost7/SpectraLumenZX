@@ -366,6 +366,7 @@
     'Темп Plus (выбирает хост)': ['Plus tempo (chosen by host)', 'Ritmo Plus (elegido por el anfitrión)'],
     'Бесконечные жизни': ['Infinite lives', 'Vidas infinitas'],
     'Мышка': ['Mouse', 'Ratón'],
+    'Мышь': ['Mouse', 'Ratón'],
     'Управление обычной мышью ПК (ЛКМ и ПКМ). Esc — пауза и возврат курсора.': [
       'Control with a standard PC mouse (LMB & RMB). Esc pauses and releases the cursor.',
       'Control con ratón estándar de PC (clic izq. y der.). Esc pausa y libera el cursor.'
