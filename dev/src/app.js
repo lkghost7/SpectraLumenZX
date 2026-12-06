@@ -81,7 +81,7 @@
     { code: alternate, role, t: SCHEMES.kempston[role], alternate: true }
   ]);
   const defaults = () => ({
-    model: 'auto', vol: 70, volPrev: 70, theme: '4', ctl: 'classic', kbAlternate: false, hk: {}, tapeShow: false, tapeSpeed: 0, ff: 4, rew: 4, filter: 'none', bil: 50, lv: 50, lvRev: 2, sc: 2, xb: 2, lc: 40, lx: 50, cpu: 1, fps: 0, assocAsked: false, barOrder: null, barLock: true, cacheData: false, crashLog: false,
+    model: 'auto', vol: 70, volPrev: 70, theme: '4', ctl: 'classic', kbAlternate: false, hk: {}, tapeShow: false, tapeSpeed: 0, ff: 4, rew: 4, filter: 'none', bil: 50, lv: 50, lvRev: 2, sc: 2, xb: 2, lc: 40, lx: 50, cpu: 1, fps: 0, assocAsked: false, barOrder: null, barLock: true, cacheData: false, crashLog: false, autoUpdate: true,
     barItems: ['save', 'load', 'sep', 'rew', 'ff', 'sep', 'power', 'reset', 'sep', 'kbd', 'pad', 'open', 'pause'],
     bar: { open: false, save: true, load: true, rew: true, ff: true, pause: false, power: true, reset: true, kbd: true, pad: true },
     nk: { up: ['KeyW', 'ArrowUp', 'Numpad8'], down: ['KeyS', 'ArrowDown', 'Numpad2', 'Numpad5'], left: ['KeyA', 'ArrowLeft', 'Numpad4'], right: ['KeyD', 'ArrowRight', 'Numpad6'], fire: ['KeyO', 'ControlRight', 'Numpad0'] },
@@ -103,6 +103,7 @@
     const s = JSON.parse(localStorage.getItem('zx.cfg3') || 'null');
     if (s && s.pad && s.kb && s.nk) { const d = defaults(); cfg = Object.assign(d, s); cfg.pad.map = Object.assign(defaults().pad.map, s.pad.map); cfg.bar = Object.assign(defaults().bar, s.bar); }
     cfg.ctl = 'classic'; if (!cfg.hk) cfg.hk = {};
+    cfg.autoUpdate = cfg.autoUpdate !== false;
     delete cfg.themeMotion;                          // анимации фона больше нет — старая настройка не нужна
     if (cfg.lvRev !== 2) { cfg.lv = 50; cfg.lvRev = 2; }   // у Lumen Vision ползунок теперь — гамма ±40% от 50; старое значение значило другое
     if (cfg.kb.sets && cfg.kb.sets[cfg.kb.scheme]) cfg.kb.rows = cfg.kb.sets[cfg.kb.scheme]; if (!(cfg.cpu >= 1) || cfg.cpu > 2) cfg.cpu = 1; cfg.cpu = Math.round(cfg.cpu * 20) / 20; cfg.fps = cfg.fps >= 0 && cfg.fps <= 100 ? Math.round(cfg.fps) : 0; if (s && s.fpsOn === false) cfg.fps = 0; delete cfg.fpsOn;
@@ -1393,7 +1394,10 @@
   function toggleSheet(kind) {
     if (kind === sheetKind) kind = null;
     const was = sheetKind; sheetKind = kind; capRow = -1; capAct = null; capHk = null; hideMenus();
-    if (kind === null) closeAdv();
+    if (kind === null) {
+      closeAdv();
+      if (!updChecking && (updMsgKind === 'none' || updMsgKind === 'err')) { updMsg = ''; updMsgKind = ''; }
+    }
     $('#sheet').classList.toggle('show', kind !== null);
     // настройки открылись поверх сетевого окна — показываем, как вернуться
     $('#netBack').style.display = (kind !== null && window.ZXNet && ZXNet.isOpen()) ? '' : 'none';
@@ -1539,6 +1543,34 @@
       fr.appendChild(b1); fr.appendChild(b2); body.appendChild(fr);
       body.appendChild(el('div', 'note', 'tap · tzx · csw · z80 · sna · szx · slt · sp · trd · scl · fdi · udi · scr'));
     }
+    body.appendChild(el('div', 'sec', 'Обновления'));
+    const ur = el('div', 'row0 updRow');
+    const ub = el('button', 'ib');
+    ub.disabled = updChecking || updBusy;
+    ub.innerHTML = '<b>' + (updChecking ? 'Проверяю…' : 'Проверить обновления') + '</b>';
+    ub.onclick = () => checkForUpdate(true);
+    ur.appendChild(ub);
+    ur.appendChild(checkBox('Автообновление', cfg.autoUpdate !== false, input => {
+      cfg.autoUpdate = input.checked;
+      save();
+      if (cfg.autoUpdate) {
+        checkForUpdate(false);
+      } else if (updInfo && updInfo.has_update) {
+        updInfo = null;
+        if (updMsgKind === 'ok') { updMsg = ''; updMsgKind = ''; }
+        renderUpdBadge();
+      }
+      renderSheet();
+    }));
+    if (updInfo && updInfo.has_update) {
+      const ib = el('button', 'ib updNow');
+      ib.disabled = updBusy;
+      ib.innerHTML = '<b>' + (updBusy ? 'Обновляю…' : 'Обновить до ' + updInfo.latest) + '</b>';
+      ib.onclick = () => { closeSheet(); doApplyUpdate(); };
+      ur.appendChild(ib);
+    }
+    body.appendChild(ur);
+    if (updMsg) body.appendChild(el('div', 'note updSt' + (updMsgKind ? ' ' + updMsgKind : ''), updMsg));
   }
   // ---------- Advanced Settings: отдельное окно поверх настроек ----------
   const advOpen = () => $('#advSheet').classList.contains('show');
@@ -1560,15 +1592,18 @@
     body.appendChild(el('div', 'sec', 'Обновления'));
     const urow = el('div', 'row0');
     urow.appendChild(el('span', 'lbl', 'Версия ' + APP_VER));
-    const ub = el('button', 'ib', ''); ub.innerHTML = '<b>Проверить сейчас</b>';
+    const ub = el('button', 'ib', ''); ub.disabled = updChecking || updBusy;
+    ub.innerHTML = '<b>' + (updChecking ? 'Проверяю…' : 'Проверить сейчас') + '</b>';
     ub.onclick = () => checkForUpdate(true);
     urow.appendChild(ub);
     if (updInfo && updInfo.has_update) {
-      const ib = el('button', 'ib', ''); ib.innerHTML = '<b>Обновить до ' + updInfo.latest + '</b>';
+      const ib = el('button', 'ib updNow', ''); ib.disabled = updBusy;
+      ib.innerHTML = '<b>' + (updBusy ? 'Обновляю…' : 'Обновить до ' + updInfo.latest) + '</b>';
       ib.onclick = () => { closeAdv(); closeSheet(); doApplyUpdate(); };
       urow.appendChild(ib);
     }
     body.appendChild(urow);
+    if (updMsg) body.appendChild(el('div', 'note updSt' + (updMsgKind ? ' ' + updMsgKind : ''), updMsg));
   }
   // Галочки кэша и журнала знает и программа (run.py): она пишет файлы ещё до загрузки страницы.
   // В программе их хранит она сама, страница только показывает и меняет.
@@ -1695,7 +1730,12 @@
   $('#assocNo').onclick = () => { cfg.assocAsked = true; save(); assocOffer(); };
 
   // ---------- автообновление без перезапуска ----------
-  let updApi = null, updInfo = null, updBusy = false, liveFeedbackUrl = (BUILD_META && BUILD_META.feedbackUrl) || '';
+  let updApi = null, updInfo = null, updBusy = false, updChecking = false, updMsg = '', updMsgKind = '', liveFeedbackUrl = (BUILD_META && BUILD_META.feedbackUrl) || '';
+  function refreshUpdUi() {
+    renderUpdBadge();
+    if (sheetOpen() && sheetKind === 'set') renderSheet();
+    if (advOpen()) renderAdv();
+  }
   function parseVer(s) {
     const m = String(s || '').match(/\d+/g);
     return m ? m.map(Number) : [0];
@@ -1724,27 +1764,46 @@
     }
   }
   function checkForUpdate(manual) {
-    if (updBusy) return;
+    if (updBusy || updChecking) return;
+    updChecking = true;
+    const updPanelOpen = () => (sheetOpen() && sheetKind === 'set') || advOpen();
+    if (manual) { updMsg = 'Проверяю обновления…'; updMsgKind = ''; refreshUpdUi(); }
+    const onFail = msg => {
+      updChecking = false;
+      if (manual) { updMsg = msg; updMsgKind = 'err'; if (!updPanelOpen()) toast(msg, true); }
+      refreshUpdUi();
+    };
     const onRes = r => {
+      updChecking = false;
       if (!r || !r.ok) {
-        if (manual) toast((r && r.text) || 'Не удалось проверить обновления', true);
+        const msg = (r && r.text) || 'Не удалось проверить обновления';
+        if (manual) { updMsg = msg; updMsgKind = 'err'; if (!updPanelOpen()) toast(msg, true); }
+        refreshUpdUi();
         return;
       }
       if (r.feedback_url) liveFeedbackUrl = r.feedback_url;
       updInfo = r;
-      renderUpdBadge();
-      if (advOpen()) renderAdv();
-      if (manual) {
-        if (r.has_update) toast('Найдена новая версия ' + r.latest + ' — нажмите Update внизу');
-        else toast('У вас последняя версия (' + APP_VER + ')');
+      if (r.has_update) {
+        updMsg = 'Доступна версия ' + r.latest;
+        updMsgKind = 'ok';
+        if (manual && !updPanelOpen()) toast('Найдена новая версия ' + r.latest + ' — нажмите Update внизу');
+      } else {
+        if (manual) {
+          updMsg = 'Обновлений нет (версия ' + APP_VER + ')';
+          updMsgKind = 'none';
+          if (!updPanelOpen()) toast(updMsg);
+        } else if (updMsgKind === 'ok') {
+          updMsg = ''; updMsgKind = '';
+        }
       }
+      refreshUpdUi();
     };
     if (updApi && updApi.update_check) {
-      updApi.update_check(APP_VER).then(onRes).catch(() => { if (manual) toast('Нет связи с GitHub', true); });
+      updApi.update_check(APP_VER).then(onRes).catch(() => onFail('Нет связи с GitHub'));
       return;
     }
     const url = BUILD_META && BUILD_META.versionUrl;
-    if (!url) return;
+    if (!url) { onFail('Не удалось проверить обновления'); return; }
     fetch(url + (url.includes('?') ? '&' : '?') + '_t=' + Date.now(), { cache: 'no-store' })
       .then(x => x.ok ? x.json() : Promise.reject(new Error('HTTP ' + x.status)))
       .then(m => onRes({
@@ -1758,7 +1817,7 @@
         feedback_url: m.feedback_url || '',
         exe_url: m.exe_url || '',
       }))
-      .catch(() => { if (manual) toast('Нет связи с GitHub', true); });
+      .catch(() => onFail('Нет связи с GitHub'));
   }
   function doApplyUpdate() {
     if (updBusy || !updInfo || !updInfo.has_update) return;
@@ -1898,9 +1957,9 @@
     };
   }
 
-  // Проверка обновлений: через 2.5 с после запуска и каждые 10 минут
-  setTimeout(() => checkForUpdate(false), 2500);
-  setInterval(() => { if (!(window.ZXNet && ZXNet.active())) checkForUpdate(false); }, 10 * 60 * 1000);
+  // Проверка обновлений: через 2.5 с после запуска и каждые 10 минут (если включено автообновление)
+  setTimeout(() => { if (cfg.autoUpdate !== false) checkForUpdate(false); }, 2500);
+  setInterval(() => { if (cfg.autoUpdate !== false && !(window.ZXNet && ZXNet.active())) checkForUpdate(false); }, 10 * 60 * 1000);
 
   // ---------- native window (pywebview) ----------
   function nativeReady() {
