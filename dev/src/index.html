@@ -482,6 +482,9 @@ input[type=range]::-moz-range-thumb{width:14px;height:14px;border:0;border-radiu
   color:var(--ink);background:var(--btn);box-shadow:inset 0 0 0 1px var(--line2);transition:.15s;white-space:nowrap}
 .netModeBtn:hover{background:var(--btnH);box-shadow:inset 0 0 0 1px var(--acc2)}
 .netModeBtn small{font-size:11.5px;font-weight:650;color:var(--ink2)}
+.netCap{font-size:11px;font-weight:800;color:var(--ink2);margin-left:3px;font-variant-numeric:tabular-nums}
+.netCap.max{color:#ff5470}
+[data-mode=light] .netCap.max,[data-mode=medium] .netCap.max{color:#c91835}
 .netModeBtn svg{width:10px;height:10px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;color:var(--ink2)}
 .netModeBtn.lock{opacity:.55;cursor:default}.netModeBtn.lock svg{display:none}
 #netModeMenu{top:44px;right:46px;width:330px;max-width:330px}

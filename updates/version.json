@@ -1,12 +1,12 @@
 {
-  "version": "0.91",
+  "version": "0.92",
   "min_exe": "0.88",
-  "bundle_url": "https://raw.githubusercontent.com/lkghost7/SpectraLumenZX/v0.91/updates/bundle.json.gz",
+  "bundle_url": "https://raw.githubusercontent.com/lkghost7/SpectraLumenZX/v0.92/updates/bundle.json.gz",
   "bundle_fallback_url": "https://raw.githubusercontent.com/lkghost7/SpectraLumenZX/main/updates/bundle.json.gz",
-  "sha256": "7f70124d8fcdb758999444fb12043adaaf1b7d600c3ff9faa95933d15f8270bf",
-  "size": 423514,
-  "notes": "Обновлены краткие и понятные описания способов сетевого подключения (EN / RU / ES)",
+  "sha256": "98163a675efdd8d8db326e13d98ed27e3dbe505a03ef6457330e9dd30bc4fc50",
+  "size": 424724,
+  "notes": "Photon: лимит 18/18 MAX (2 слота в резерве для WebRTC) со счётчиком в меню и запасной сигналинг WebRTC через Epic при переполнении Photon",
   "feedback_url": "https://slzx-feedback.lkghost7.workers.dev",
   "exe_url": "https://github.com/lkghost7/SpectraLumenZX/releases/latest/download/SpectraLumenZX.exe",
-  "updated_at": "2026-12-06T18:24:43Z"
+  "updated_at": "2026-12-06T18:43:20Z"
 }

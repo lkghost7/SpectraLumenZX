@@ -484,6 +484,10 @@
       'Direct P2P with automatic Epic relay fallback. No Epic account needed.',
       'Conexión directa con repetidor automático de Epic. No requiere cuenta de Epic.'
     ],
+    'Photon занят — знакомлю WebRTC через Epic…': ['Photon busy — pairing WebRTC via Epic…', 'Photon ocupado — conectando WebRTC vía Epic…'],
+    'Знакомлю WebRTC через Epic…': ['Pairing WebRTC via Epic…', 'Conectando WebRTC vía Epic…'],
+    'Связь: напрямую, WebRTC (знакомство через Epic)…': ['Connection: direct WebRTC (paired via Epic)…', 'Conexión: WebRTC directo (vía Epic)…'],
+    'Связь: напрямую, WebRTC (знакомство через Epic) — ждём второго игрока': ['Connection: direct WebRTC (via Epic) — waiting for player 2', 'Conexión: WebRTC directo (vía Epic) — esperando al jugador 2'],
     'Epic Online Services: комнаты и прямое соединение с запасным ретранслятором Epic (аккаунт Epic не нужен).': [
       'Epic Online Services: lobbies and direct P2P with automatic Epic relay fallback (no Epic account needed).',
       'Epic Online Services: salas y P2P directo con repetidor automático de Epic (sin cuenta de Epic).'
@@ -624,6 +628,7 @@
     [/^назад ×(.+)$/, 'rewind ×$1', 'rebobinar ×$1'],
     [/^Темп (.+)$/, 'Tempo $1', 'Ritmo $1'],
     [/^Комната (\d+)$/, 'Room $1', 'Sala $1'],
+    [/^Сервер Photon заполнен \((\d+)\/(\d+) MAX\) — 2 слота в резерве для WebRTC\. Выберите WebRTC или Epic\.$/, 'Photon server is full ($1/$2 MAX) — 2 slots reserved for WebRTC. Choose WebRTC or Epic.', 'Servidor Photon lleno ($1/$2 MAX) — 2 plazas reservadas para WebRTC. Elige WebRTC o Epic.'],
     [/^Идёт сетевая игра · комната (\d+)$/, 'Netplay active · room $1', 'Partida en red · sala $1'],
     [/^Вы вошли в комнату (\d+)$/, 'You joined room $1', 'Entraste en la sala $1'],
     [/^Вы снова в комнате (\d+)$/, 'You returned to room $1', 'Volviste a la sala $1'],

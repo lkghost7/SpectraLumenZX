@@ -30,6 +30,9 @@
   let ipRole = '', ipAddr = lsGet('zx.netip', ''), ipInfo = null, ipPoll = 0, modeMenu = null;
   let eosPort = 0, eosProm = null, eosErr = '', eosInfo = null;
   let peekC = null, peekKind = '', peekRooms = [];
+  let rtcViaEos = false;
+  const PHOTON_MAX = 18;           // из 20 CCU Photon: 18 под комнаты Photon (9×2), 2 в резерве для знакомства WebRTC
+  const useEosClient = () => netMode === 'epic' || (netMode === 'rtc' && rtcViaEos);
   const pyNet = () => window.pywebview && window.pywebview.api && window.pywebview.api.net;
   let link = null, rtcTries = 0, rtcNext = 0, rtcNote = '', peerOff = false, early = [];
   // p2p — прямой канал открылся и от Photon мы отключились: дальше всё только напрямую, запасного пути нет
@@ -236,8 +239,22 @@
     }
     return '';
   }
-  const ST = () => (lbc instanceof ZXWsClient || (!lbc && (netMode === 'ip' || netMode === 'epic'))) ? ZXWsClient.State
+  const ST = () => (lbc instanceof ZXWsClient || (!lbc && (netMode === 'ip' || useEosClient()))) ? ZXWsClient.State
     : window.Photon ? window.Photon.LoadBalancing.LoadBalancingClient.State : ZXWsClient.State;
+  function photonLoad() {
+    const src = (netMode === 'photon' || (netMode === 'rtc' && !rtcViaEos)) ? rooms : (peekKind === 'photon' ? peekRooms : []);
+    let used = 0;
+    for (const r of (src || [])) {
+      const m = r.getCustomProperty ? (r.getCustomProperty('m') || '') : '';
+      const pc = r.playerCount | 0;
+      if (m === 'rtc') used += pc;
+      else {
+        const g = r.getCustomProperty && gameById(r.getCustomProperty('g'));
+        used += Math.max(pc, g && g.players === 3 ? 3 : 2);
+      }
+    }
+    return { used, max: PHOTON_MAX, full: used >= PHOTON_MAX };
+  }
   function eosEnsure() {
     if (eosPort > 0) return Promise.resolve(eosPort);
     const f = pyNet();
@@ -259,19 +276,19 @@
       if (lbc && lbc.isConnectedToMaster && lbc.isConnectedToMaster()) { then(); return; }
       if (!quiet) say(ipRole === 'host' ? 'Подключаюсь к своему серверу…' : 'Соединяюсь с ' + url.slice(5) + '…');
       lbc = new ZXWsClient(url);
-    } else if (netMode === 'epic') {
+    } else if (useEosClient()) {
       if (lbc && lbc.isConnectedToMaster && lbc.isConnectedToMaster()) { then(); return; }
       if (!eosPort) {
-        if (!quiet) say('Подключаюсь к Epic Online Services…');
+        if (!quiet) say(netMode === 'rtc' ? 'Photon занят — знакомлю WebRTC через Epic…' : 'Подключаюсь к Epic Online Services…');
         const wasPending = !!eosProm;
         if (!wasPending || !quiet) eosEnsure().then(p => {
-          if (netMode !== 'epic') return;
+          if (!useEosClient()) return;
           if (p) connect(then, quiet);
           else { if (!quiet) say('Ошибка Epic: ' + eosErr); updRooms(); }
         });
         return;
       }
-      if (!quiet) say('Подключаюсь к Epic Online Services…');
+      if (!quiet) say(netMode === 'rtc' ? 'Знакомлю WebRTC через Epic…' : 'Подключаюсь к Epic Online Services…');
       lbc = new ZXWsClient('ws://127.0.0.1:' + eosPort);
       lbc.onEosInfo = info => { eosInfo = info; updPath(); if (started) updHud(false, true); else hudIdle(); };
     } else {
@@ -292,12 +309,27 @@
     };
     const S = ST();
     let done = false;
-    lbc.onError = (c, m) => { lastErr = (m || '') + ' [' + c + ']'; if (st !== 'pick') say('Ошибка связи: ' + lastErr); };   // в списке комнат связь восстановится сама
+    const fallbackRtcToEos = why => {
+      if (netMode !== 'rtc' || rtcViaEos || p2p || started || !pyNet()) return false;
+      rtcViaEos = true;
+      J('Photon не ответил/заполнен (' + why + ') — WebRTC знакомится через Epic');
+      dropClient();
+      connect(then, quiet);
+      return true;
+    };
+    lbc.onError = (c, m) => {
+      lastErr = (m || '') + ' [' + c + ']';
+      if ((c === 32757 || c === 32762) && fallbackRtcToEos('CCU ' + c)) return;
+      if (st !== 'pick') say('Ошибка связи: ' + lastErr);
+    };
     lbc.onStateChange = s => {
       J('photon', s, 'st=' + st, 'started=' + started);
       setTimeout(netStatus, 0);
       if ((s === S.JoinedLobby || s === S.ConnectedToMaster) && !done) { done = true; then(); }
-      if (s === S.Error && st !== 'pick') say(netMode === 'ip' ? 'Не получилось соединиться с сервером хоста.' : netMode === 'epic' ? 'Не получилось соединиться с Epic Online Services.' : 'Не получилось соединиться с сервером Photon.');
+      if (s === S.Error) {
+        if (fallbackRtcToEos('error')) return;
+        if (st !== 'pick') say(netMode === 'ip' ? 'Не получилось соединиться с сервером хоста.' : useEosClient() ? 'Не получилось соединиться с Epic Online Services.' : 'Не получилось соединиться с сервером Photon.');
+      }
       // Во время игры связь пропала — не сдаёмся: переподключаемся и возвращаемся в ту же комнату.
       if (mode === 'redo') return;                        // перезаход ведёт свой обработчик
       // Во время игры связь пропала — не сдаёмся. Прямой канал жив — то же и между играми (экран «НАЧАТЬ», лобби).
@@ -385,11 +417,19 @@
   // ---------- комната ----------
   function createRoom(withPwd) {
     if (!pick) return;
+    if (netMode === 'photon') {
+      const pl = photonLoad(), need = P3() ? 3 : 2;
+      if (pl.used + need > pl.max) {
+        say('Сервер Photon заполнен (' + pl.used + '/' + pl.max + ' MAX) — 2 слота в резерве для WebRTC. Выберите WebRTC или Epic.');
+        modeBtnUpd(); return;
+      }
+    }
     peekDrop();
     pwd = withPwd ? ($('#netPwd').value || '').trim() : '';
-    host = true; code = String(Math.floor(1000 + Math.random() * 9000));
+    host = true; code = (netMode === 'rtc' && rtcViaEos ? 'R' : '') + String(Math.floor(1000 + Math.random() * 9000));
     st = 'wait'; render();
     connect(() => {
+      if (netMode === 'rtc' && rtcViaEos && !code.startsWith('R')) code = 'R' + code;
       lbc.myActor().setName(nick);
       lbc.createRoom(code, {
         maxPlayers: P3() ? 3 : 2, isVisible: true, playerTTL: TTL, emptyRoomTTL: 0,
@@ -398,25 +438,29 @@
       });
     });
   }
-  function joinRoom(name, prot, targetMode) {
-    if (prot) { pendingJoin = { name: name, p: prot, m: targetMode || '' }; st = 'ask'; render(); return; }
+  function joinRoom(name, prot, targetMode, viaEos) {
+    if (prot) { pendingJoin = { name: name, p: prot, m: targetMode || '', ve: viaEos }; st = 'ask'; render(); return; }
     peekDrop();
-    if (targetMode && targetMode !== netMode && MODES.some(x => x.k === targetMode && !x.off)) {
+    const wantViaEos = targetMode === 'rtc' ? !!viaEos : false;
+    const modeChanged = !!(targetMode && targetMode !== netMode && MODES.some(x => x.k === targetMode && !x.off));
+    if (modeChanged || (netMode === 'rtc' && viaEos !== undefined && wantViaEos !== rtcViaEos)) {
       if (netMode === 'ip' && ipRole === 'host') ipStopHost(true);
-      if (netMode === 'epic' && pyNet()) { try { pyNet()({ w: 'eos_stop' }); } catch (e) { } }
-      dropClient(); rooms = []; lastErr = ''; eosErr = ''; netMode = targetMode; lsSet('zx.netmode', targetMode); ipRole = '';
+      if (useEosClient() && pyNet() && !(targetMode === 'epic' || wantViaEos)) { try { pyNet()({ w: 'eos_stop' }); } catch (e) { } }
+      dropClient(); rooms = []; lastErr = ''; eosErr = '';
+      if (modeChanged) { netMode = targetMode; lsSet('zx.netmode', targetMode); ipRole = ''; }
+      rtcViaEos = wantViaEos;
       modeBtnUpd();
-      api().toast('Способ связи: ' + MODES.find(x => x.k === targetMode).t);
+      if (modeChanged) api().toast('Способ связи: ' + MODES.find(x => x.k === targetMode).t);
     }
     host = false; code = name; st = 'wait'; render();
     clearTimeout(joinT);
-    joinT = setTimeout(() => { if (!host && (st === 'wait' || (st === 'lobby' && !peer.here))) notFound(); }, netMode === 'epic' ? 12000 : 5000);
+    joinT = setTimeout(() => { if (!host && (st === 'wait' || (st === 'lobby' && !peer.here))) notFound(); }, useEosClient() ? 12000 : 5000);
     connect(() => { lbc.myActor().setName(nick); lbc.joinRoom(name); });
   }
   function joinWithPwd() {
     const v = ($('#netAsk').value || '').trim();
     if (hash4(v) !== pendingJoin.p) { say('Пароль не подошёл.'); return; }
-    const n = pendingJoin.name, tm = pendingJoin.m || ''; pendingJoin = null; joinRoom(n, null, tm);
+    const n = pendingJoin.name, tm = pendingJoin.m || '', ve = pendingJoin.ve; pendingJoin = null; joinRoom(n, null, tm, ve);
   }
   function leave(tell) {
     J('leave', tell ? 'bye' : '', st);
@@ -701,9 +745,10 @@
     if (link && link.ok) return 'Связь: напрямую, WebRTC' + (p2p ? ', от Photon отключились' : '') + (link.kind === 'host' ? ' — локальная сеть или один компьютер'
       : link.kind === 'relay' ? ' — через ретранслятор' : ' — через интернет') + (link.rtt ? ' · ' + link.rtt + ' мс' : '');
     if (p2p) return 'Связь: напрямую, WebRTC — нет ответа от второго игрока…';
-    if (link && link.st === 'connecting') return 'Связь: соединяюсь напрямую… (попытка ' + rtcTries + ' из ' + RTC_TRIES + ')';
+    if (link && link.st === 'connecting') return 'Связь: соединяюсь напрямую… (попытка ' + rtcTries + ' из ' + RTC_TRIES + ')' + (rtcViaEos ? ' · через Epic' : '');
     if (rtcNote) return 'Связь: напрямую не вышло (' + rtcNote + '), пробую ещё раз…';
-    return (peer.here || others() > 0) ? 'Связь: соединяюсь напрямую…' : 'Связь: напрямую — как только второй игрок войдёт';
+    return (peer.here || others() > 0) ? (rtcViaEos ? 'Связь: напрямую, WebRTC (знакомство через Epic)…' : 'Связь: соединяюсь напрямую…')
+      : (rtcViaEos ? 'Связь: напрямую, WebRTC (знакомство через Epic) — ждём второго игрока' : 'Связь: напрямую — как только второй игрок войдёт');
   }
   function updPath() { const e = $('#netPath'); if (e) e.textContent = pathLong(); }
 
@@ -1599,12 +1644,12 @@
   }
   function peekSync() {
     if (st !== 'pick' || !isOpen() || netMode === 'ip') { if (peekC || peekRooms.length) peekDrop(); return; }
-    const want = netMode === 'epic' ? (window.Photon ? 'photon' : '') : (pyNet() ? 'epic' : '');
+    const want = useEosClient() ? (window.Photon ? 'photon' : '') : (pyNet() ? 'epic' : '');
     if (!want) { if (peekC || peekRooms.length) peekDrop(); return; }
     if (peekKind && peekKind !== want) peekDrop();
     if (want === 'epic') {
       if (!eosPort) {
-        if (!eosProm) eosEnsure().then(p => { if (p && st === 'pick' && isOpen() && netMode !== 'epic' && netMode !== 'ip') peekSync(); });
+        if (!eosProm) eosEnsure().then(p => { if (p && st === 'pick' && isOpen() && !useEosClient() && netMode !== 'ip') peekSync(); });
         return;
       }
       if (!peekC) {
@@ -1640,7 +1685,7 @@
   // список открытых комнат: обновляется сам, листается (объединяет WebRTC/Photon и Epic)
   function fillRooms(list) {
     list.innerHTML = '';
-    const primarySrc = netMode === 'ip' ? 'ip' : netMode === 'epic' ? 'epic' : 'photon';
+    const primarySrc = netMode === 'ip' ? 'ip' : useEosClient() ? 'epic' : 'photon';
     const merged = [];
     const seen = new Set();
     const pushRooms = (arr, src) => {
@@ -1659,32 +1704,33 @@
     if (netMode !== 'ip' && peekKind && peekKind !== primarySrc) pushRooms(peekRooms, peekKind);
     if (!merged.length) list.appendChild(el('div', 'note', netMode === 'ip'
       ? (!ipUrl() ? 'Введите адрес хоста и нажмите «Подключиться».' : lbc && lbc.isConnectedToMaster() ? 'Хост ещё не создал комнату — список обновляется сам.' : 'Подключаюсь к хосту…')
-      : netMode === 'epic'
+      : useEosClient()
       ? (eosErr ? '✗ ' + eosErr : lbc && lbc.isConnectedToMaster() ? 'Пока никто не играет — список обновляется сам.' : 'Подключаюсь к Epic Online Services…')
       : lbc ? 'Пока никто не играет — список обновляется сам.' : 'Ищу комнаты…'));
     for (const item of merged) {
       const r2 = item.r, g = item.game, prot = r2.getCustomProperty('p'), rm = r2.getCustomProperty('m') || '';
-      const targetMode = item.src === 'epic' ? 'epic' : item.src === 'ip' ? 'ip' : (rm === 'photon' ? 'photon' : (netMode === 'photon' ? 'photon' : 'rtc'));
+      const isRtcOnEos = item.src === 'epic' && /^R\d+/.test(String(r2.name || ''));
+      const targetMode = isRtcOnEos ? 'rtc' : item.src === 'epic' ? 'epic' : item.src === 'ip' ? 'ip' : (rm === 'photon' ? 'photon' : (netMode === 'photon' ? 'photon' : 'rtc'));
       const row = el('button', 'netRoom');
       const im = el('div', 'netRoomPic'); if (g) im.style.backgroundImage = 'url(data:image/png;base64,' + g.ic + ')';
       row.appendChild(im);
       row.appendChild(el('div', 'netName', (r2.getCustomProperty('n') || 'Игрок') + ' · ' + (g ? g.t : '?')));
       row.appendChild(el('div', 'netNote', (prot ? 'с паролем · ' : '') + 'игроков ' + r2.playerCount + ' из ' + (g && g.players === 3 ? 3 : 2)));
       if (item.src !== 'ip') {
-        const tag = el('span', 'netRoomTag', item.src === 'epic' ? 'Epic' : rm === 'photon' ? 'Photon' : 'WebRTC');
-        tag.dataset.k = item.src === 'epic' ? 'epic' : rm === 'photon' ? 'srv' : 'rtc';
+        const tag = el('span', 'netRoomTag', isRtcOnEos ? 'WebRTC' : item.src === 'epic' ? 'Epic' : rm === 'photon' ? 'Photon' : 'WebRTC');
+        tag.dataset.k = isRtcOnEos ? 'rtc' : item.src === 'epic' ? 'epic' : rm === 'photon' ? 'srv' : 'rtc';
         row.appendChild(tag);
       }
-      row.onclick = () => { pick = g; joinRoom(r2.name, prot, targetMode); };
+      row.onclick = () => { pick = g; joinRoom(r2.name, prot, targetMode, isRtcOnEos); };
       list.appendChild(row);
     }
   }
-  function updRooms() { const l = $('#netRoomsList'); if (l && st === 'pick') fillRooms(l); updIpNote(); }
+  function updRooms() { const l = $('#netRoomsList'); if (l && st === 'pick') fillRooms(l); updIpNote(); modeBtnUpd(); }
   // пока открыт список — держим связь с сервером и обновляем комнаты
   function roomTick() {
     if (st !== 'pick' || !isOpen()) { if (peekC) peekDrop(); return; }
     peekSync();
-    if (netMode === 'ip' ? !ipUrl() : netMode === 'epic' ? !pyNet() : !window.Photon) return;
+    if (netMode === 'ip' ? !ipUrl() : useEosClient() ? !pyNet() : !window.Photon) return;
     const S = ST();
     let s0 = null; try { s0 = lbc ? lbc.state() : null; } catch (e) { }
     if (!lbc || s0 === S.Disconnected || s0 === S.Error) {
@@ -1935,11 +1981,16 @@
   }
 
   // ---------- переключатель «Способ связи» в заголовке окна ----------
+  function photonCapEl() {
+    const pl = photonLoad();
+    return el('span', 'netCap' + (pl.full ? ' max' : ''), '(' + pl.used + '/' + pl.max + (pl.full ? ' MAX' : '') + ')');
+  }
   function modeBtnUpd() {
     const b = $('#netModeBtn'); if (!b) return;
     const m = MODES.find(x => x.k === netMode);
     b.innerHTML = '';
     b.appendChild(el('span', '', m.t)); b.appendChild(el('small', '', m.s));
+    if (netMode === 'photon') b.appendChild(photonCapEl());
     b.insertAdjacentHTML('beforeend', '<svg viewBox="0 0 10 10"><path d="M2 3.5l3 3 3-3"/></svg>');
     const lock = inRoom();
     b.classList.toggle('lock', lock);
@@ -1956,7 +2007,9 @@
       const off = m.off || (m.k === 'epic' && !pyNet() ? 'Epic работает только в окне программы (SpectraLumenZX.exe или ZX.cmd).' : '');
       const it = el('button', 'it netModeIt' + (m.k === netMode ? ' on' : ''));
       const tx = el('div', 'netModeTx');
-      tx.appendChild(el('b', '', m.t + ' · ' + m.s));
+      const head = el('b', '', m.t + ' · ' + m.s);
+      if (m.k === 'photon') head.appendChild(photonCapEl());
+      tx.appendChild(head);
       tx.appendChild(el('span', '', off || m.n));
       it.appendChild(tx);
       if (off) it.disabled = true;
@@ -1972,8 +2025,8 @@
     if (k === netMode) return;
     if (inRoom()) return;
     if (netMode === 'ip' && ipRole === 'host') ipStopHost(true);
-    if (netMode === 'epic' && pyNet()) { try { pyNet()({ w: 'eos_stop' }); } catch (e) { } }
-    peekDrop(); dropClient(); rooms = []; lastErr = ''; eosErr = ''; netMode = k; lsSet('zx.netmode', k); ipRole = '';
+    if (useEosClient() && pyNet()) { try { pyNet()({ w: 'eos_stop' }); } catch (e) { } }
+    peekDrop(); dropClient(); rooms = []; lastErr = ''; eosErr = ''; rtcViaEos = false; netMode = k; lsSet('zx.netmode', k); ipRole = '';
     st = 'pick'; render(); say(''); refreshRooms(); netStatus();
     api().toast('Способ связи: ' + MODES.find(x => x.k === k).t);
   }
