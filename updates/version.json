@@ -1,12 +1,12 @@
 {
-  "version": "0.97",
+  "version": "0.98",
   "min_exe": "0.93",
-  "bundle_url": "https://raw.githubusercontent.com/lkghost7/SpectraLumenZX/v0.97/updates/bundle.json.gz",
+  "bundle_url": "https://raw.githubusercontent.com/lkghost7/SpectraLumenZX/v0.98/updates/bundle.json.gz",
   "bundle_fallback_url": "https://raw.githubusercontent.com/lkghost7/SpectraLumenZX/main/updates/bundle.json.gz",
-  "sha256": "d16a5501fa635376bcfa7e081bfbb5a4c2a1faf3c787cb08d54ca9685c2c2840",
-  "size": 431249,
-  "notes": "WebRTC: исправлен автопереход гостя, Epic как первичный сигналинг (Photon запасной), EOS для игры на троих (Grand Prix 2), убран Steam, Photon 4-й",
+  "sha256": "3b1d2cfc293d3833abca11f0c7de6cb0d7058c547a6b312419a149b503b48aab",
+  "size": 431298,
+  "notes": "Epic (EOS) сделан способом связи по умолчанию и первым в списке",
   "feedback_url": "https://slzx-feedback.lkghost7.workers.dev",
   "exe_url": "https://github.com/lkghost7/SpectraLumenZX/releases/latest/download/SpectraLumenZX.exe",
-  "updated_at": "2026-12-06T20:20:30Z"
+  "updated_at": "2026-12-06T20:30:30Z"
 }
