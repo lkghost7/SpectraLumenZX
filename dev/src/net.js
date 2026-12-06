@@ -1004,11 +1004,12 @@
     hubJoined = false; hubMembers = []; hubLastStatusKey = '';
     hubUpdUi();
   }
+  const hubActive = () => !hubOff && !!pyNet() && (isOpen() || inRoom() || started);
   function hubEnsure() {
-    if (hubOff || !pyNet()) { hubDisconnect(); return; }
+    if (!hubActive()) { hubDisconnect(); return; }
     if (hubWs && (hubWs.readyState === 0 || hubWs.readyState === 1)) { hubPushStatus(false); return; }
     if (!eosPort) {
-      eosEnsure().then(p => { if (p && !hubOff) hubEnsure(); else hubUpdUi(); });
+      eosEnsure().then(p => { if (p && hubActive()) hubEnsure(); else hubUpdUi(); });
       return;
     }
     let ws;
@@ -1016,7 +1017,7 @@
     hubWs = ws;
     ws.onopen = () => {
       if (hubWs !== ws) return;
-      if (hubOff) { hubDisconnect(); return; }
+      if (!hubActive()) { hubDisconnect(); return; }
       const nn = nick || makeNick(), stObj = hubMyStatus();
       hubLastStatusKey = nn + '|' + JSON.stringify(stObj);
       hubSendWs({ op: 'hub_join', nick: nn, st: stObj });
@@ -1024,7 +1025,7 @@
       hubHb = setInterval(() => { if (hubWs === ws) hubSendWs({ op: 'hb' }); }, 4000);
     };
     ws.onmessage = e => {
-      if (hubWs !== ws || hubOff) return;
+      if (hubWs !== ws || !hubActive()) return;
       let m; try { m = JSON.parse(e.data); } catch (x) { return; }
       if (m.op === 'hub_state') {
         hubJoined = !!m.joined;
@@ -1041,7 +1042,7 @@
       if (hubWs !== ws) return;
       clearInterval(hubHb); hubHb = 0; hubWs = null; hubJoined = false;
       hubUpdUi();
-      if (!hubOff && pyNet()) setTimeout(() => { if (!hubOff && !hubWs) hubEnsure(); }, 3000);
+      if (hubActive()) setTimeout(() => { if (hubActive() && !hubWs) hubEnsure(); }, 3000);
     };
     ws.onerror = () => { };
   }
@@ -2383,7 +2384,11 @@
   }
 
   function open() { if (api().unlockMouse) api().unlockMouse(); if (!nick) nick = makeNick(); render(); box.classList.add('show'); if (st === 'pick') refreshRooms(); if (!hubOff) hubEnsure(); }
-  function close() { if (box) box.classList.remove('show'); closeModeMenu(); peekDrop(); }
+  function close() {
+    if (box) box.classList.remove('show');
+    closeModeMenu(); peekDrop();
+    if (!inRoom() && !started) { hubDisconnect(); dropClient(); rooms = []; netStatus(); }
+  }
   const isOpen = () => !!box && box.classList.contains('show');
 
   const b = $('#bNet'); if (b) b.onclick = () => (isOpen() ? close() : open());
@@ -2393,7 +2398,7 @@
     if (e.target && e.target.closest && e.target.closest('.netChat')) return;     // Enter в чате — отправка сообщения, не старт
     if (st === 'ready' && host && !isOpen() && !asking() && (e.code === 'Enter' || e.code === 'NumpadEnter')) { e.preventDefault(); go(); }
   }, true);
-  setInterval(() => { if (lbc || mode) netStatus(); if (st === 'pick' && netMode === 'ip') updIpNote(); if (!hubOff && hubWs) hubPushStatus(false); }, 1000);
+  setInterval(() => { if (lbc || mode) netStatus(); if (st === 'pick' && netMode === 'ip') updIpNote(); if (hubWs && !hubActive()) hubDisconnect(); else if (hubActive() && hubWs) hubPushStatus(false); }, 1000);
   window.ZXNet = { open, close, isOpen, active, tick, stop: () => { leave(true); close(); }, state: () => st,
     // для проверок и для строки состояния: способ связи и прямой канал
     log: () => jl.join('\n'),

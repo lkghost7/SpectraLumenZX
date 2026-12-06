@@ -1,12 +1,12 @@
 {
-  "version": "0.93",
+  "version": "0.94",
   "min_exe": "0.93",
-  "bundle_url": "https://raw.githubusercontent.com/lkghost7/SpectraLumenZX/v0.93/updates/bundle.json.gz",
+  "bundle_url": "https://raw.githubusercontent.com/lkghost7/SpectraLumenZX/v0.94/updates/bundle.json.gz",
   "bundle_fallback_url": "https://raw.githubusercontent.com/lkghost7/SpectraLumenZX/main/updates/bundle.json.gz",
-  "sha256": "edb692a9c3134ebb1fdf6ddb039aabeca6f90f1eb5c33de4faf91f841fd81495",
-  "size": 428801,
-  "notes": "Общий хаб-чат через Epic Online Services: статистика онлайн по наведению (кто с кем и во что играет), режим Оффлайн с затемнением чата и кнопка Очистить в чатах",
+  "sha256": "7e8bb1c9c5a6e2ae35f04918898059233796080052e7f1b84a08aa3084462780",
+  "size": 428893,
+  "notes": "Общий хаб: онлайн только внутри окна «Игра по сети» или в матче (при закрытии сразу уходит из онлайн); фиксированный размер окна сети без сжатия",
   "feedback_url": "https://slzx-feedback.lkghost7.workers.dev",
   "exe_url": "https://github.com/lkghost7/SpectraLumenZX/releases/latest/download/SpectraLumenZX.exe",
-  "updated_at": "2026-12-06T19:02:09Z"
+  "updated_at": "2026-12-06T19:12:06Z"
 }

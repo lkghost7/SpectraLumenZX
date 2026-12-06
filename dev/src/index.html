@@ -292,7 +292,8 @@ input[type=range]::-moz-range-thumb{width:14px;height:14px;border:0;border-radiu
 #netSheet .card{min-height:0}
 #netBody.pick{display:flex;flex-direction:column;min-height:0;flex:1 1 auto}
 #netBody.pick>*{flex:none}
-#netBody.pick .netRooms{flex:1 1 auto;min-height:128px;overflow-y:auto;padding-right:4px}
+#netBody.pick .netGrid{height:clamp(132px,34vh,300px);max-height:clamp(132px,34vh,300px)}
+#netBody.pick .netRooms{flex:1 1 auto;min-height:110px;overflow-y:auto;padding-right:4px}
 .netRoomsHead{display:flex;align-items:center;justify-content:space-between;gap:10px}
 .netRoomsHead .ib{padding:4px 12px;min-height:0}
 .netKeysLine{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:4px 0 8px;font-size:13px;color:var(--ink2)}
@@ -325,7 +326,7 @@ input[type=range]::-moz-range-thumb{width:14px;height:14px;border:0;border-radiu
 .netRow>#netBody{flex:1 1 auto;min-width:0}
 #netChatCol{display:none}
 #netSheet.room .card{width:min(880px,calc(100% - 28px))}
-#netSheet.hub .card{width:min(940px,calc(100% - 28px))}
+#netSheet.hub .card{width:min(940px,calc(100% - 28px));height:min(680px,calc(100% - 28px))}
 #netSheet.room #netChatCol,#netSheet.hub #netChatCol{display:flex;flex:none;width:288px;min-height:0;padding:10px 16px 16px 14px;border-left:1px solid var(--line)}
 @media (max-width:780px){
   #netSheet.room .netRow,#netSheet.hub .netRow{flex-direction:column;overflow:auto}
