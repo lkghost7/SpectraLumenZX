@@ -292,7 +292,7 @@
     const net = window.ZXNet && ZXNet.active();
     // Esc (или своя клавиша паузы) в сетевой игре — пауза у обоих / продолжить
     if (net && !sheetOpen() && !pickerOpen() && !ZXNet.isOpen() && (e.code === 'Escape' || (hkOf(e.code) || [])[0] === 'pause')) {
-      e.preventDefault(); if (!e.repeat) ZXNet.escape(); return;
+      e.preventDefault(); if (!e.repeat && performance.now() - rvEscAt >= 250) ZXNet.escape(); return;
     }
     if (net && !e.ctrlKey && !sheetOpen() && !pickerOpen() && !ZXNet.isOpen()) {
       const h0 = hkOf(e.code);                         // перезапуск и сброс — можно: они прерывают сетевую игру
@@ -335,7 +335,7 @@
     }
     if (e.target.closest?.('#empty') && (e.code === 'Space' || e.code === 'Enter') && e.target.matches('button,input')) return;
     const h = hkOf(e.code);
-    if (h) { e.preventDefault(); if (h[4]) { if (h[0] === 'rew') rewHeld = true; else ffHeld = true; } else if (!e.repeat) h[3](); return; }
+    if (h) { e.preventDefault(); if (h[4]) { if (h[0] === 'rew') rewHeld = true; else ffHeld = true; } else if (!e.repeat) { if (h[0] === 'pause' && performance.now() - rvEscAt < 250) return; h[3](); } return; }
     if (e.ctrlKey && (e.code === 'KeyR' || e.code === 'KeyW' || e.code === 'KeyT')) return;
     const a = cfg.ctl === 'new' ? actOf(e.code) : null, ts = a ? null : keyTargets(e.code, net);
     if (!a && !ts) return;
@@ -649,6 +649,7 @@
     return smoother;
   }
   function emuFrame() {
+    ravenTick();
     zx.frame(); tape.frameEnd();
     if (zx.stuck) {   // игра не выдержала разгон — возвращаем обычную частоту и говорим об этом
       zx.stuck = false;
@@ -726,6 +727,7 @@
   const coreName = () => (zx.model === 48 ? 'ZX Spectrum 48K' : zx.pent ? 'Pentagon 128' : 'ZX Spectrum 128K') + (zx.hasDisk() ? ' · TR-DOS' : '') + coreNote;
   function coreChip() { const cm = $('#cModel'); cm.classList.toggle('live', powered); cm.lastElementChild.textContent = powered ? coreName() + (paused ? ' · пауза' : '') : 'выключен'; renderBar(); }
   function power(on) {
+    if (!on) rvUnlock(true);
     powered = on; paused = false; app.classList.toggle('off', !on);
     if (on) { const n = $('#netMsg'); if (n) n.style.display = 'none'; } hist.length = 0; histN = 0;
     autoS = 'qaop'; autoKemp = false; candS = ''; zx.rowReads.fill(0); zx.kempReads = 0;
@@ -782,13 +784,161 @@
     const on = n % div === 0;      // нажато 1 проход, отпущено div-1
     if (on !== turboOn) { turboOn = on; refresh(); }
   }
-  function plusOff() { if (plus) { plus.detach(); plus = null; perfChips(); } }
+  function plusOff() { rvUnlock(true); if (plus) { plus.detach(); plus = null; perfChips(); } }
   const plusBootCache = {};
+  // ---------- Чёрный Ворон: бесшовные 2 диска (1P) и управление мышкой ПК (1P + PvP по сети) ----------
+  let ravenMouse = (() => { try { return localStorage.getItem('zx.ravenMouse') !== '0'; } catch (e) { return true; } })();
+  let ravenMouseSync = null;
+  function setRavenMouse(on) {
+    ravenMouse = !!on;
+    try { localStorage.setItem('zx.ravenMouse', ravenMouse ? '1' : '0'); } catch (e) { }
+    if (!ravenMouse) rvUnlock(true);
+    if (ravenMouseSync) ravenMouseSync(ravenMouse);
+  }
+  const isRavenAny = () => !!(current && current.plus && current.plus.id === 'raven');
+  const isRaven1P = () => !!(isRavenAny() && current.plusMode !== 'net' && current.plusMode !== 'two');
+  const ravenMouseOn = () => ravenMouse && powered && isRavenAny() && !sheetOpen() && !pickerOpen() && !plusWinOpen()
+    && !(window.ZXCat && ZXCat.isOpen()) && !(window.ZXNet && ZXNet.isOpen());
+  let rvLocked = false, rvUnlockSelf = false, rvEscAt = 0, rvMxAcc = 0, rvMyAcc = 0, rvBtn = 0;
+  let rvNetDx = 0, rvNetDy = 0, rvNetLmb = 0, rvNetRmb = 0;
+  function rvLock() {
+    if (!ravenMouseOn() || paused || (window.ZXNet && ZXNet.isPaused && ZXNet.isPaused())) return;
+    if (document.pointerLockElement === canvas) return;
+    try { const pr = canvas.requestPointerLock && canvas.requestPointerLock(); if (pr && pr.catch) pr.catch(() => { }); } catch (e) { }
+  }
+  function rvUnlock(silent) {
+    rvBtn = 0; rvNetLmb = 0; rvNetRmb = 0; rvNetDx = 0; rvNetDy = 0; rvMxAcc = 0; rvMyAcc = 0;
+    if (zx.kempMouse) zx.kempMouse.buttons = 0xFF;
+    if (document.pointerLockElement === canvas) {
+      rvUnlockSelf = !!silent;
+      try { document.exitPointerLock(); } catch (e) { }
+    }
+  }
+  document.addEventListener('pointerlockchange', () => {
+    const locked = document.pointerLockElement === canvas;
+    canvas.classList.toggle('rvLock', locked);
+    if (rvLocked && !locked) {
+      rvLocked = false; rvBtn = 0; rvNetLmb = 0; rvNetRmb = 0; rvMxAcc = 0; rvMyAcc = 0;
+      if (zx.kempMouse) zx.kempMouse.buttons = 0xFF;
+      if (!rvUnlockSelf && ravenMouse && powered && isRavenAny()) {
+        rvEscAt = performance.now();
+        if (window.ZXNet && ZXNet.active()) {
+          if (ZXNet.pauseFromMouse) ZXNet.pauseFromMouse();
+        } else if (!paused) {
+          paused = true; audioFlush(); coreChip();
+          status('пауза · нажмите на экран игры, чтобы вернуть мышь');
+        }
+      }
+      rvUnlockSelf = false;
+    } else {
+      rvLocked = locked; rvUnlockSelf = false;
+    }
+  });
+  canvas.addEventListener('mousedown', e => {
+    if (!ravenMouseOn()) return;
+    if (window.ZXNet && ZXNet.active()) {
+      if (ZXNet.isPaused && ZXNet.isPaused()) {
+        e.preventDefault(); ZXNet.resumeFromMouse(); rvLock(); return;
+      }
+    } else if (paused) {
+      e.preventDefault(); togglePause(); rvLock(); return;
+    }
+    if (document.pointerLockElement !== canvas) {
+      e.preventDefault(); rvLock(); return;
+    }
+    e.preventDefault();
+    if (e.button === 0) { rvBtn |= 1; rvNetLmb = 1; }
+    else if (e.button === 2) { rvBtn |= 2; rvNetRmb = 1; }
+    if (isRaven1P()) {
+      if (!zx.kempMouse) zx.kempMouse = { x: 128, y: 128, buttons: 0xFF };
+      zx.kempMouse.buttons = (~rvBtn) & 0xFF;
+    }
+  });
+  addEventListener('mouseup', e => {
+    if (e.button === 0) { rvBtn &= ~1; rvNetLmb = 0; }
+    else if (e.button === 2) { rvBtn &= ~2; rvNetRmb = 0; }
+    if (isRaven1P() && zx.kempMouse) zx.kempMouse.buttons = (~rvBtn) & 0xFF;
+  });
+  addEventListener('mousemove', e => {
+    if (document.pointerLockElement !== canvas || !ravenMouseOn()) return;
+    const sens = 0.55;
+    rvMxAcc += (e.movementX || 0) * sens;
+    rvMyAcc += (e.movementY || 0) * sens;
+    const dx = Math.trunc(rvMxAcc), dy = Math.trunc(rvMyAcc);
+    rvMxAcc -= dx; rvMyAcc -= dy;
+    if (!dx && !dy) return;
+    if (isRaven1P()) {
+      if (!zx.kempMouse) zx.kempMouse = { x: 128, y: 128, buttons: 0xFF };
+      zx.kempMouse.x = (zx.kempMouse.x + dx) & 255;
+      zx.kempMouse.y = (zx.kempMouse.y - dy) & 255;
+    } else {
+      rvNetDx = Math.max(-127, Math.min(127, rvNetDx + dx));
+      rvNetDy = Math.max(-127, Math.min(127, rvNetDy + dy));
+    }
+  });
+  canvas.addEventListener('contextmenu', e => { if (isRavenAny() && ravenMouse) { e.preventDefault(); e.stopPropagation(); } });
+  addEventListener('blur', () => { if (rvLocked) rvUnlock(true); });
+  function ravenTick() {
+    if (!isRaven1P()) return;
+    const b2 = zx.ram[2], b5 = zx.ram[5];
+    // 1. Автоподхват Диска 2 с дисковода B без красного окна «Вставьте диск 2 (A/B)» (0xA372 → LD A,1; LD (4003h),A; RET)
+    if (b2[0x2372] === 0xCD && b2[0x2373] === 0x35 && b2[0x2374] === 0x43 && b2[0x2375] === 0xCD && b2[0x2376] === 0xBF && b2[0x2377] === 0x43 && b2[0x2378] === 0x11 && b2[0x2379] === 0x05 && b2[0x237A] === 0x01) {
+      b2[0x2372] = 0x3E; b2[0x2373] = 0x01; b2[0x2374] = 0x32; b2[0x2375] = 0x03; b2[0x2376] = 0x40; b2[0x2377] = 0xC9;
+    }
+    // 2. Автовыбор дисковода A для диска отгрузок (0xA2F5 → XOR A; NOP; NOP)
+    if (b2[0x22F5] === 0xCD && b2[0x22F6] === 0x2E && b2[0x22F7] === 0xA3 && b2[0x22F8] === 0x32 && b2[0x22F9] === 0x04 && b2[0x22FA] === 0x40) {
+      b2[0x22F5] = 0xAF; b2[0x22F6] = 0x00; b2[0x22F7] = 0x00;
+    }
+    // 3. Включение/выключение Kempston Mouse в 0x79B2 (когда загружен игровой движок 0x42B1)
+    if (b5[0x02B1] === 0x2A && b5[0x02B2] === 0xCE && b5[0x02B3] === 0x77 && b5[0x02B4] === 0x01 && b5[0x02B5] === 0xDF && b5[0x02B6] === 0xFB) {
+      b5[0x39B2] = ravenMouse ? 1 : 0;
+      if (ravenMouse && !zx.kempMouse) zx.kempMouse = { x: 128, y: 128, buttons: 0xFF };
+    }
+  }
   // mode: 'plus' — один, 'two' — вдвоём на одном ПК (второй на 6–0), 'net' — вдвоём по сети, 'orig' — без улучшений.
   // В сети машина обязана быть одинаковой у обоих: модель «авто» (Pentagon), 128 КБ, темп ×1 — свои настройки не учитываются.
   function startPlus(p, mode, slot, netSpeed) {
     const net = mode === 'net', isTwo = mode === 'two' || net;
     if (!net && window.ZXNet && ZXNet.active()) { ZXNet.stop(); toast('Сетевая игра прервана'); }
+    const use2Disk = !isTwo && p.disks1p && PLUS_DATA[p.disks1p[0]] && PLUS_DATA[p.disks1p[1]];
+    if (use2Disk) {
+      const d1 = diskFromFDI(inflate(b64(PLUS_DATA[p.disks1p[0]])));
+      const d2 = diskFromFDI(inflate(b64(PLUS_DATA[p.disks1p[1]])));
+      const cacheKey = p.id + ':1p2d';
+      const cached = plusBootCache[cacheKey];
+      plusOff(); quick = null; coreNote = ''; loadedSnap = null; afterLoad = 0; tape.eject(); tapeMode();
+      const keep = { ram: zx.wantRam, cpu: zx.wantCpu };
+      zx.wantRam = 128; zx.wantCpu = 1;
+      try {
+        if (cached) {
+          zx.loadState(cached);
+          zx.insertDisk(d1, 0); zx.insertDisk(d2, 1);
+        } else {
+          zx.reset(128, true, true);
+          zx.insertDisk(d1, 0); zx.insertDisk(d2, 1);
+          hidden(() => {
+            for (let i = 0; i < 100; i++) zx.frame();
+            for (const k of [['T'], ['CAPS', 'SYM'], ['L'], ['1'], ['5'], ['6'], ['1'], ['6'], ['ENTER']]) typeKeys(k);
+            for (let i = 0; i < 120; i++) zx.frame();
+            typeKeys(['R']); typeKeys(['ENTER']);
+            for (let i = 0; i < 190; i++) zx.frame();
+          });
+          plusBootCache[cacheKey] = zx.saveState();
+        }
+      } finally { zx.wantRam = keep.ram; zx.wantCpu = keep.cpu; }
+      zx.video = true; zx.sound = false;
+      current = { name: p.file, fmt: 'fdi', data: null, plus: p, plusMode: mode };
+      power(true);
+      if (mode !== 'orig') {
+        plus = PlusRunner(zx, p); plus.speed = plusSpeed(p.id); plus.two = false;
+        plus.localSlot = 0; plus.onPass = plusTurbo; plus.attach();
+      }
+      const t = p.title + (mode === 'orig' ? ' (оригинал)' : ' Plus');
+      $('#title').textContent = t; $('#title').title = t; document.title = t + ' — ' + APP;
+      afterRestart(); perfChips();
+      if (ravenMouse) toast('Мышка включена: нажмите на экран игры · Esc — пауза и курсор');
+      return;
+    }
     const data = b64(PLUS_DATA[p.id]);
     const cacheKey = p.id + ':' + (isTwo && p.coop && p.coop.start ? '2' : '1');
     const cached = plusBootCache[cacheKey];
@@ -870,13 +1020,25 @@
         rg.onkeydown = e => e.stopPropagation();
         plusTempoSync[p.id] = v => { rg.value = v; tv.textContent = tempoTxt(v); };
         tempo.append(tl, rg, tv);
-        c.append(pic, name, tempo, btns); list.append(c);
+        if (p.id === 'raven') {
+          const ml = el('label', 'plusChk');
+          ml.title = 'Управление обычной мышью ПК (ЛКМ и ПКМ). Esc — пауза и возврат курсора.';
+          const mc = el('input'); mc.type = 'checkbox'; mc.checked = ravenMouse;
+          mc.onchange = () => setRavenMouse(mc.checked);
+          ravenMouseSync = v => { mc.checked = !!v; };
+          ml.append(mc, el('span', '', 'Мышка'));
+          c.append(pic, name, tempo, ml, btns);
+        } else {
+          c.append(pic, name, tempo, btns);
+        }
+        list.append(c);
       }
       const info = el('div', 'catInfo', 'Игра остаётся оригинальной программой: Plus выравнивает темп и дорисовывает движение между кадрами игры.');
       plusBox.append(top, list, info);
       $('#main').appendChild(plusBox);
     }
     if (!plusBox) return;
+    if (on) rvUnlock(true);
     if (on && window.ZXCat && ZXCat.isOpen()) ZXCat.close();
     plusBox.classList.toggle('on', !!on);
   }
@@ -944,7 +1106,7 @@
   function powerOff() { if (netCut()) return; if (!powered) return; clearGame(); toggleOsk(false); power(false); }
   function quickSave() { if (!powered) return; quick = { zx: zx.saveState(), tape: tape.getState() }; toast('Состояние сохранено · ' + hkName('load') + ' — загрузить'); }
   function quickLoad() { if (netNo() || !powered) return; if (!quick) return toast('Сохранения ещё нет · ' + hkName('save') + ' — сохранить'); zx.loadState(quick.zx); tape.setState(quick.tape); tapeMode(); audioFlush(); held.clear(); heldA.clear(); padSig = '?'; refresh(); coreChip(); if (smoother) smoother.reset(); setSrc(zx.fb); dirty = true; toast('Состояние загружено'); }
-  function togglePause() { if (netNo() || !powered) return; paused = !paused; audioFlush(); coreChip(); status(paused ? 'пауза · ' + hkName('pause') : ''); }
+  function togglePause() { if (netNo() || !powered) return; paused = !paused; if (paused) rvUnlock(true); audioFlush(); coreChip(); status(paused ? 'пауза · ' + hkName('pause') : ''); }
   let nativeFs = false;
   function fullscreen() {
     if (window.pywebview && pywebview.api && pywebview.api.fullscreen) {
@@ -1236,6 +1398,7 @@
     // настройки открылись поверх сетевого окна — показываем, как вернуться
     $('#netBack').style.display = (kind !== null && window.ZXNet && ZXNet.isOpen()) ? '' : 'none';
     if (kind !== null) {
+      rvUnlock(true);
       if (was === null) {
         $('#sheetBody').scrollTop = 0;
         wasPaused = paused; paused = !(window.ZXNet && ZXNet.active()); held.clear(); heldA.clear(); refresh(); audioFlush();
@@ -1874,7 +2037,10 @@
     renderNetKeys: line => renderNetKeys(line),
     hold: on => { const w = $('#screenWrap'); if (w) w.classList.toggle('netHold', !!on); },   // первый кадр на паузе, затемнён
     ctlRefresh: () => { updatePadChip(); if ($('#mCtl').classList.contains('show')) hideMenus(); },
-    release: () => { held.clear(); heldA.clear(); zx.keys.fill(0); zx.kempston = 0; },
+    release: () => { held.clear(); heldA.clear(); zx.keys.fill(0); zx.kempston = 0; rvUnlock(true); },
+    getRavenMouse: () => ravenMouse,
+    setRavenMouse: v => setRavenMouse(v),
+    unlockMouse: () => rvUnlock(true),
     // Свои кнопки: 6 бит «джойстика» (вверх, вниз, влево, вправо, огонь, турбо) плюс обычные клавиши Спектрума.
     // В сети каждый игрок — Kempston: всё, что у него назначено джойстиком (стрелки, Ctrl, кнопки и крестовина геймпада),
     // уходит только битами, а в какие клавиши или порт их превратить, решает игра (applyInputs). Иначе при раскладке
@@ -1897,6 +2063,10 @@
         }
       }
       for (const a of heldA.values()) { const i = roles.indexOf(a); if (i >= 0) v |= 1 << i; }
+      if (isRavenAny() && ravenMouse) {
+        const dx = rvNetDx, dy = rvNetDy; rvNetDx = 0; rvNetDy = 0;
+        v |= 128 | (((dx + 128) & 255) << 8) | (((dy + 128) & 255) << 16) | (rvNetLmb ? (1 << 24) : 0) | (rvNetRmb ? (1 << 25) : 0);
+      }
       return [v, m[0], m[1], m[2], m[3], m[4], m[5], m[6], m[7]];
     },
     applyInputs: (p1, p2, da, db, nf, extra, p3, dc) => {  // раскладываем нажатия игроков по устройствам; nf — сетевой кадр; p3/dc — третий (игра на троих)
@@ -1924,6 +2094,16 @@
         for (let r = 0; r < 8; r++) { const m = a[r + 1] | 0; for (let c = 0; c < 5; c++) if (m & (1 << c)) zx.setKey(r * 5 + c, true); }
       };
       one(p1, da); one(p2, db); if (p3) one(p3, dc);
+      if (plus && plus.on && plus.prof.id === 'raven' && plus.feedRvMouse) {
+        const feed = (slot, inp) => {
+          const v = (Array.isArray(inp) ? inp[0] : inp) | 0;
+          if (v & 128) {
+            const dx = ((v >> 8) & 255) - 128, dy = ((v >> 16) & 255) - 128;
+            plus.feedRvMouse(slot, dx, dy, (v >> 24) & 1, (v >> 25) & 1, 1);
+          } else plus.feedRvMouse(slot, 0, 0, 0, 0, 0);
+        };
+        feed(0, p1); feed(1, p2);
+      }
       if (extra) for (const n of extra) zx.setKey(K(n), true);   // нажатия сценария запуска игры
       zx.kempston = k;
     }

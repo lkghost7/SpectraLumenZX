@@ -231,7 +231,7 @@ function Spectrum(roms, rate) {
   };
   // usr0: 128K machine started straight in 48 BASIC with paging still open
   zx.reset = function (model, usr0, pent) {
-    zx.setModel(model, pent); cpu.dos = false; cpu.beta = false; zx.slt = null; if (beta) { beta.reset(); beta.disk = null; }
+    zx.setModel(model, pent); cpu.dos = false; cpu.beta = false; zx.slt = null; if (beta) { beta.reset(); beta.disk = null; beta.diskB = null; }
     zx.idleEarHigh = false; zx.stuck = false; zx.beep1x = false; zx.beep1xBase = 0; zx.beep1xReal = 0;
     zx.frameBase = 0; zx.frameNo = 0; ldT = 0; ldB = 0; zx.ldCount = 0;
     zx.rowReads.fill(0); zx.kempReads = 0; zx.multiReads = 0; sCarry = 0; beepT = 0;
@@ -244,7 +244,7 @@ function Spectrum(roms, rate) {
   };
   zx.setCpu = k => { cpuK = Math.max(1, Math.min(16, k || 1)); zx.cpuK = cpuK; };
   zx.setRam = kb => { ramMask = kb >= 512 ? 31 : kb >= 256 ? 15 : 7; zx.ramKb = (ramMask + 1) * 16; page(); };
-  zx.insertDisk = disk => { if (!beta) beta = Beta(zx); beta.disk = disk; cpu.beta = true; zx.beta = beta; };
+  zx.insertDisk = (disk, drv) => { if (!beta) beta = Beta(zx); if (drv === 1) beta.diskB = disk; else beta.disk = disk; cpu.beta = true; zx.beta = beta; };
   zx.hasDisk = () => !!(beta && beta.disk);
   // .rom file: 16K replaces the 48K ROM, 32K replaces both 128K ROMs
   zx.setRom = d => { if (d.length >= 32768) { rom0 = d.subarray(0, 16384); rom1 = d.subarray(16384, 32768); } else { const r = new Uint8Array(16384); r.set(d.subarray(0, 16384)); rom48 = r; } page(); };

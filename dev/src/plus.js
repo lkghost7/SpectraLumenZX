@@ -142,9 +142,12 @@ const PLUS_PROFILES = [
     id: 'raven', title: 'Чёрный Ворон', year: '1997 · Copper Feet',
     note: 'В 2,6× выше частота логики (20 к/с вместо 7,8 к/с), без тормозов в больших битвах, плавный 60–240 Гц скролл карты и PvP 1 на 1 (Люди против Кунгов).',
     file: 'raven.z80', fmt: 'z80',
-    boot: [],                         // 128K-снимок начала 1-й миссии (Кемпстон включён, музыка AY активна)
+    disks1p: ['raven_d1', 'raven_d2'], // 1P запускается с оригинальных 2 дисков FDI (заставка + меню + автоподхват диска 2)
+    boot: [],                         // 128K-снимок начала 1-й миссии для мгновенного старта PvP по сети
     loop: 0x6935,                     // сразу после 693C/676C (общая точка после рендера и после каждого шага скролла)
+    loopSig: [0x3A, 0x7D, 0x77, 0xB7],
     skipWait: [0x67BF, 0x67C0],       // пропускаем HALT в цикле скролла — темп ведёт PlusRunner ровно на tick
+    skipWaitSig: [0x76, 0xCD, 0x2D, 0x43],
     tick: 2.5,                        // 2,5 кадра на проход (20 Гц вместо 7,8 Гц оригинала)
     boost: 10,                        // разгон ЦП ×10: проход за 0,56 кадра, AY-музыка в 50 Гц ISR сохраняет точный тон
     maxMove: 16,
@@ -253,6 +256,19 @@ function PlusRunner(zx, prof) {
   let p1Dead = 0, p2Dead = 0, p1Inv = 0, p2Inv = 0, podOwner = 1, p1Cells = [];
   let ne = null;   // состояние PvP Nether Earth (2 независимых командира)
   let rv = null;   // состояние PvP Чёрный Ворон (Люди vs Кунги на 1-й карте)
+  const mkRvM = () => ({ on: 0, dx: 0, dy: 0, lmb: 0, rmb: 0, lmbNow: 0, rmbNow: 0 });
+  let rvMouse = [mkRvM(), mkRvM()];
+  R.feedRvMouse = (slot, dx, dy, lmb, rmb, on) => {
+    const m = rvMouse[slot ? 1 : 0];
+    if (!on) { m.on = 0; m.dx = 0; m.dy = 0; m.lmb = 0; m.rmb = 0; m.lmbNow = 0; m.rmbNow = 0; return; }
+    m.on = 1;
+    m.dx = Math.max(-256, Math.min(256, m.dx + (dx | 0)));
+    m.dy = Math.max(-256, Math.min(256, m.dy + (dy | 0)));
+    if (lmb) m.lmb = 1;
+    if (rmb) m.rmb = 1;
+    m.lmbNow = lmb ? 1 : 0;
+    m.rmbNow = rmb ? 1 : 0;
+  };
   const p1tmp = new Uint8Array(BA.length);
   const KB = co && typeof ZX_KEY_ID !== 'undefined' ? co.keys.map(k => ZX_KEY_ID[k]) : (co && R.keyIds ? R.keyIds : null);
   const ALT_ID = co && co.altKey && typeof ZX_KEY_ID !== 'undefined' ? ZX_KEY_ID[co.altKey] : -1;
@@ -1291,54 +1307,106 @@ function PlusRunner(zx, prof) {
     }
     return true;
   }
+  function rvIsForestTile(t) { return (t >= 0x34 && t <= 0x3F) || (t >= 0x40 && t < 0x4E); }
+  function rvClearRect(x0, y0, x1, y1) {
+    for (let y = Math.max(1, y0); y <= Math.min(62, y1); y++) {
+      for (let x = Math.max(1, x0); x <= Math.min(62, x1); x++) {
+        const idx = (y << 6) + x, occ = zx.mem(0x9000 + idx);
+        if (occ >= 0x38 && occ < 0x40) continue; // не трогаем золотые шахты
+        zx.poke(0x8000 + idx, 0x01);
+        zx.poke(0x9000 + idx, 0x00);
+      }
+    }
+  }
+  function rvPlaceMine(slotIdx, mx, my, gold) {
+    const a = 0x7BC0 + slotIdx * 8;
+    const vals = [mx, my, 0xFF, 0xFF, gold, 0x00, 0x7F, 0x00];
+    for (let i = 0; i < 8; i++) zx.poke(a + i, vals[i]);
+    const tiles = [[0x79, 0x7A, 0x7B], [0x78, 0x4E, 0x7C], [0x7F, 0x7E, 0x7D]];
+    for (let dy = -1; dy <= 1; dy++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        const idx = ((my + dy) << 6) + (mx + dx);
+        zx.poke(0x8000 + idx, tiles[dy + 1][dx + 1]);
+        zx.poke(0x9000 + idx, (dx === 0 && dy === 0) ? (0x38 + slotIdx) : 0x02);
+      }
+    }
+  }
   function rvInitPvp() {
     const p7 = zx.get7ffd();
     zx.bus.outp(0x7FFD, 0x18); // банк 0 для C1C3/C10A/5FB3
-    // 1. Очищаем 9 одиночных рейдеров Кунгов (BB00..BDFF) и их клетки в карте занятости 9000.
-    for (let i = 0; i < 48; i++) {
-      const a = 0xBB00 + i * 16, ux = zx.mem(a), uy = zx.mem(a + 1);
-      if (ux && uy) {
+    // 1. Очищаем всех стартовых юнитов обеих сторон (Люди B800..BAFF и рейдеры Кунгов BB00..BDFF).
+    for (let u = 0; u < 96; u++) {
+      const a = 0xB800 + u * 16, ux = zx.mem(a), uy = zx.mem(a + 1);
+      if (ux && uy && uy < 64) {
         const ma = 0x9000 + (uy << 6) + ux;
-        if (zx.mem(ma) === 0xB0 + i) zx.poke(ma, 0);
+        if (zx.mem(ma) === 0x80 + u) zx.poke(ma, 0);
       }
       for (let k = 0; k < 16; k++) zx.poke(a + k, 0);
     }
-    // 2. Пополняем все 3 золотые шахты на карте 1 (7BC0..7BD7) до щедрого запаса (100 = 10000 золота).
+    // 2. Убираем прежние здания Людей в центре-востоке (B8 42,22 и B9 39,23) и чистим слоты зданий 8..71.
+    for (let b = 8; b < 72; b++) {
+      const a = 0x7BC0 + b * 8, bx = zx.mem(a), by = zx.mem(a + 1);
+      if (bx && by) {
+        const t = zx.mem(a + 2), sz = (t === 0x08 || t === 0x12) ? 2 : 3;
+        rvClearRect(bx - 1, by - 1, sz === 2 ? bx : bx + 1, sz === 2 ? by : by + 1);
+      }
+      for (let k = 0; k < 8; k++) zx.poke(a + k, 0);
+    }
+    // 3. Расчищаем симметричные угловые поляны и широкие проходы в центр карты (64×64):
+    //    - Кунги (Синие): верхний левый угол (13, 12) у шахты M0 (12, 6).
+    //    - Люди (Красные): нижний правый угол (51, 51) у новой шахты M3 (56, 56).
+    rvClearRect(7, 8, 19, 16);   // поляна Кунгов (рядом лес на x=4..6 и y=17..20)
+    rvClearRect(18, 10, 25, 15); // широкий выход Кунгов в долину
+    rvClearRect(46, 46, 58, 58); // поляна Людей в нижнем правом углу
+    rvClearRect(40, 44, 48, 49); // широкий выход Людей на северо-запад
+    rvClearRect(47, 40, 52, 47); // выход Людей на север к шахте M1
+    rvPlaceMine(3, 56, 56, 100); // шахта M3 прямо у базы Людей в нижнем правом углу
+    // Пополняем все 4 золотые шахты (M0..M3) до щедрого запаса (100 = 10000 золота).
     for (let i = 0; i < 8; i++) {
       const a = 0x7BC0 + i * 8;
       if (zx.mem(a)) { zx.poke(a + 4, 100); zx.poke(a + 5, 0); }
     }
-    // 3. Строим симметричную стартовую базу Кунгов на северо-западной поляне (24, 10) рядом с шахтой M0 (12, 6).
-    rvCallSub(0xC1C3, { a: 1, l: 24, h: 10, c: 0x0A });
+    // 4. Строим базу Людей (Красные) в нижнем правом углу: Ратуша (51, 51) + Дом (48, 52).
+    rvCallSub(0xC1C3, { a: 0, l: 51, h: 51, c: 0x00 });
+    zx.poke(0x7C04, 0xFF);
+    rvCallSub(0xC10A, { a: 8, ix: 0x7C00 });
+    rvCallSub(0xC1C3, { a: 0, l: 48, h: 52, c: 0x08 });
+    zx.poke(0x7C0C, 0xFF);
+    rvCallSub(0xC10A, { a: 9, ix: 0x7C08 });
+    zx.poke(0x77CA, 0);
+    rvCallSub(0x5FB3, { a_: 0x00, a: 0, l: 51, h: 49 }); // рабочий 1
+    rvCallSub(0x5FB3, { a_: 0x04, a: 0, l: 48, h: 50 }); // мечник
+    rvCallSub(0x5FB3, { a_: 0x00, a: 0, l: 54, h: 50 }); // рабочий 2
+    // 5. Строим симметричную базу Кунгов (Синие) в верхнем левом углу: Ратуша (13, 12) + Дом (17, 12).
+    rvCallSub(0xC1C3, { a: 1, l: 13, h: 12, c: 0x0A });
     zx.poke(0x7D04, 0xFF);
     rvCallSub(0xC10A, { a: 40, ix: 0x7D00 });
-    rvCallSub(0xC1C3, { a: 1, l: 21, h: 10, c: 0x12 });
+    rvCallSub(0xC1C3, { a: 1, l: 17, h: 12, c: 0x12 });
     zx.poke(0x7D0C, 0xFF);
     rvCallSub(0xC10A, { a: 41, ix: 0x7D08 });
-    // 4. Создаём 3 стартовых юнита Кунгов (2 рабочих + 1 воин, симметрично Людям H0..H2).
     zx.poke(0x77CA, 1);
-    rvCallSub(0x5FB3, { a_: 0x09, a: 1, l: 24, h: 8 });
-    rvCallSub(0x5FB3, { a_: 0x0D, a: 1, l: 21, h: 8 });
-    rvCallSub(0x5FB3, { a_: 0x09, a: 1, l: 27, h: 9 });
-    // 5. Убираем 7-й бит тумана из 8000..8FFF для симметричной симуляции; туман ведётся раздельно в rv.fog[0/1].
+    rvCallSub(0x5FB3, { a_: 0x09, a: 1, l: 13, h: 10 }); // рабочий 1
+    rvCallSub(0x5FB3, { a_: 0x0D, a: 1, l: 10, h: 11 }); // воин
+    rvCallSub(0x5FB3, { a_: 0x09, a: 1, l: 16, h: 10 }); // рабочий 2
+    // 6. Убираем 7-й бит тумана из 8000..8FFF для симметричной симуляции; туман ведётся раздельно в rv.fog[0/1].
     for (let i = 0; i < 4096; i++) zx.poke(0x8000 + i, zx.mem(0x8000 + i) & 0x7F);
     zx.poke(0x7784, 2); // гасим курсор 1P в ISR
     zx.poke(0x7A65, 0); zx.poke(0x7A66, 0);
     zx.bus.outp(0x7FFD, p7);
     const fog0 = new Uint8Array(512), fog1 = new Uint8Array(512);
     fog0.fill(0xFF); fog1.fill(0xFF);
-    rvFogReveal(fog0, 42, 22, 7); rvFogReveal(fog0, 56, 17, 3); // база Людей + ближайшая шахта M1
-    rvFogReveal(fog1, 24, 10, 7); rvFogReveal(fog1, 12, 6, 3);  // база Кунгов + ближайшая шахта M0
+    rvFogReveal(fog0, 51, 51, 7); rvFogReveal(fog0, 56, 56, 3); // база Людей (юго-восток) + шахта M3
+    rvFogReveal(fog1, 13, 12, 7); rvFogReveal(fog1, 12, 6, 3);  // база Кунгов (северо-запад) + шахта M0
     const mkP = (camX, camY, selU) => ({
       camX, camY, curX: 96, curY: 96, gold: 600, wood: 500,
       sel: [selU], selBld: -1, mode: 'map', menuCur: 0, placeIdx: 0,
-      prevInp: 0, prevAlt: 0, scrollHold: 0, msg: '', msgT: 0
+      prevInp: 0, prevAlt: 0, prevLmb: 0, prevRmb: 0, scrollHold: 0, msg: '', msgT: 0
     });
     rv = {
       winner: 0, winTimer: 0,
       fog: [fog0, fog1],
       prevU: new Uint8Array(96 * 2), // [type, order] на прошлый такт для учёта сдачи золота/леса
-      P: [mkP(36, 14, 0), mkP(18, 4, 48)]
+      P: [mkP(46, 46, 0), mkP(7, 5, 48)]
     };
   }
   function rvTrackHarvestAndFog() {
@@ -1426,25 +1494,116 @@ function PlusRunner(zx, prof) {
     out.push({ kind: 'exit', label: 'ВЫХОД' });
     return out;
   }
-  function rvStepCommander(side, inp, alt) {
+  function rvIssueOrder(side, p, tx, ty, hit) {
+    const ownU0 = side ? 48 : 0, ownU1 = ownU0 + 48;
+    const ownB0 = side ? 40 : 8, ownB1 = ownB0 + 32;
+    if (!p.sel.length) return;
+    if (hit && hit.kind === 'unit' && (hit.id < ownU0 || hit.id >= ownU1)) {
+      for (const u of p.sel) {
+        const a = rvUnitAddr(u); if (!zx.mem(a)) continue;
+        zx.poke(a + 8, 0x80); zx.poke(a + 9, 0x04);
+        zx.poke(a + 10, tx); zx.poke(a + 11, ty); zx.poke(a + 12, hit.id);
+      }
+      p.msg = 'В АТАКУ!'; p.msgT = 25; return;
+    }
+    if (hit && hit.kind === 'bld' && hit.id >= 8 && (hit.id < ownB0 || hit.id >= ownB1)) {
+      const ba = rvBldAddr(hit.id), bx = zx.mem(ba), by = zx.mem(ba + 1);
+      for (const u of p.sel) {
+        const a = rvUnitAddr(u); if (!zx.mem(a)) continue;
+        zx.poke(a + 8, 0x80); zx.poke(a + 9, 0x04);
+        zx.poke(a + 10, bx); zx.poke(a + 11, by); zx.poke(a + 12, 0x80 + hit.id);
+      }
+      p.msg = 'ШТУРМ БАЗЫ!'; p.msgT = 25; return;
+    }
+    if (hit && hit.kind === 'bld' && hit.id < 8) {
+      const ba = rvBldAddr(hit.id), mx = zx.mem(ba), my = zx.mem(ba + 1);
+      let any = false;
+      for (const u of p.sel) {
+        const a = rvUnitAddr(u); if (!zx.mem(a)) continue;
+        if (rvIsPeasant(side, zx.mem(a + 4))) {
+          zx.poke(a + 8, 0x80); zx.poke(a + 9, 0x07);
+          zx.poke(a + 10, mx); zx.poke(a + 11, my); zx.poke(a + 14, mx); zx.poke(a + 15, my);
+          any = true;
+        }
+      }
+      if (any) { p.msg = 'ДОБЫЧА ЗОЛ.'; p.msgT = 25; return; }
+    }
+    const tile = zx.mem(0x8000 + (ty << 6) + tx) & 0x7F;
+    if (rvIsForestTile(tile)) {
+      let any = false;
+      for (const u of p.sel) {
+        const a = rvUnitAddr(u); if (!zx.mem(a)) continue;
+        if (rvIsPeasant(side, zx.mem(a + 4))) {
+          zx.poke(a + 8, 0x80); zx.poke(a + 9, 0x06);
+          zx.poke(a + 10, tx); zx.poke(a + 11, ty); zx.poke(a + 14, tx); zx.poke(a + 15, ty);
+          any = true;
+        }
+      }
+      if (any) { p.msg = 'РУБКА ЛЕСА'; p.msgT = 25; return; }
+    }
+    for (const u of p.sel) {
+      const a = rvUnitAddr(u); if (!zx.mem(a)) continue;
+      const isP = rvIsPeasant(side, zx.mem(a + 4));
+      zx.poke(a + 8, 0x80); zx.poke(a + 9, isP ? 0x02 : 0x03);
+      zx.poke(a + 10, tx); zx.poke(a + 11, ty);
+    }
+  }
+  function rvStepCommander(side, inp, alt, ms) {
     const p = rv.P[side];
+    const mOn = !!(ms && ms.on);
+    const mLmb = mOn ? (ms.lmb || ms.lmbNow) : 0;
+    const mRmb = mOn ? (ms.rmb || ms.rmbNow) : 0;
+    const edgeLmb = mLmb && !p.prevLmb;
+    const edgeRmb = mRmb && !p.prevRmb;
+    p.prevLmb = mLmb ? 1 : 0; p.prevRmb = mRmb ? 1 : 0;
     const edgeFire = (inp & 16) && !(p.prevInp & 16);
     const edgeUp = (inp & 8) && !(p.prevInp & 8);
     const edgeDn = (inp & 4) && !(p.prevInp & 4);
     const edgeAlt = alt && !p.prevAlt;
     p.prevInp = inp; p.prevAlt = alt ? 1 : 0;
     if (p.msgT > 0) p.msgT--;
-    // Убираем мёртвых/исчезнувших юнитов из выделения (кроме рабочих, временно вошедших в шахту/ратушу: uy >= 128).
     p.sel = p.sel.filter(u => { const a = rvUnitAddr(u); return zx.mem(a) !== 0 || zx.mem(a + 1) !== 0; });
     if (p.selBld >= 0 && !zx.mem(rvBldAddr(p.selBld))) { p.selBld = -1; if (p.mode === 'bld') p.mode = 'map'; }
+
+    // Прямое движение курсора обычной мышкой ПК по всему экрану 256×192 + скролл у краёв карты и клик по миникарте.
+    if (mOn) {
+      if (ms.dx || ms.dy) {
+        p.curX = Math.max(0, Math.min(255, p.curX + ms.dx));
+        p.curY = Math.max(0, Math.min(191, p.curY + ms.dy));
+      }
+      // Клик или перетаскивание по миникарте (x=192..255, y=26..89) — мгновенный переход камеры!
+      if (mLmb && p.curX >= 192 && p.curY >= 26 && p.curY < 90) {
+        p.camX = Math.max(0, Math.min(52, (p.curX - 192) - 6));
+        p.camY = Math.max(0, Math.min(52, (p.curY - 26) - 6));
+        return;
+      }
+      // Скролл у краёв карты (только когда курсор над картой x < 192 и в режиме map/place).
+      if (p.mode === 'map' || p.mode === 'place') {
+        const atEdge = (p.curX <= 2) || (p.curX >= 189 && p.curX < 192) || (p.curX < 192 && (p.curY <= 2 || p.curY >= 189));
+        if (atEdge) {
+          p.scrollHold = (p.scrollHold + 1) & 1;
+          if (p.scrollHold === 1) {
+            if (p.curX <= 2 && p.camX > 0) p.camX--;
+            else if (p.curX >= 189 && p.curX < 192 && p.camX < 52) p.camX++;
+            if (p.curX < 192 && p.curY <= 2 && p.camY > 0) p.camY--;
+            else if (p.curX < 192 && p.curY >= 189 && p.camY < 52) p.camY++;
+          }
+        } else p.scrollHold = 0;
+      }
+    }
 
     if (p.mode === 'menu') {
       const items = rvMenuItems(side, p);
       if (p.menuCur >= items.length) p.menuCur = 0;
       if (edgeUp) p.menuCur = (p.menuCur + items.length - 1) % items.length;
       if (edgeDn) p.menuCur = (p.menuCur + 1) % items.length;
-      if (edgeAlt) { p.mode = 'map'; return; }
-      if (edgeFire) {
+      let pickClick = false;
+      if (mOn && p.curX >= 192 && p.curY >= 101 && p.curY < 101 + items.length * 11) {
+        p.menuCur = Math.floor((p.curY - 101) / 11);
+        if (edgeLmb) pickClick = true;
+      }
+      if (edgeAlt || edgeRmb || (mOn && edgeLmb && p.curX < 192)) { p.mode = 'map'; return; }
+      if (edgeFire || pickClick) {
         const it = items[p.menuCur];
         if (it.id.startsWith('bld')) {
           p.placeIdx = +it.id[3]; p.mode = 'place';
@@ -1484,8 +1643,13 @@ function PlusRunner(zx, prof) {
       if (p.menuCur >= items.length) p.menuCur = 0;
       if (edgeUp) p.menuCur = (p.menuCur + items.length - 1) % items.length;
       if (edgeDn) p.menuCur = (p.menuCur + 1) % items.length;
-      if (edgeAlt) { p.mode = 'map'; return; }
-      if (edgeFire) {
+      let pickClick = false;
+      if (mOn && p.curX >= 192 && p.curY >= 117 && p.curY < 117 + items.length * 11) {
+        p.menuCur = Math.floor((p.curY - 117) / 11);
+        if (edgeLmb) pickClick = true;
+      }
+      if (edgeAlt || edgeRmb || (mOn && edgeLmb && p.curX < 192)) { p.mode = 'map'; return; }
+      if (edgeFire || pickClick) {
         const it = items[p.menuCur];
         if (it.kind === 'exit') { p.mode = 'map'; return; }
         const ba = rvBldAddr(p.selBld), st4 = zx.mem(ba + 4);
@@ -1501,12 +1665,13 @@ function PlusRunner(zx, prof) {
       return;
     }
 
-    // Движение курсора и плавный скролл камеры (общее для 'map' и 'place')
+    // Движение курсора и плавный скролл камеры клавишами/геймпадом (работает вместе с мышью)
     const spd = 7;
     let dx = 0, dy = 0;
     if (inp & 1) dx = 1; else if (inp & 2) dx = -1;
     if (inp & 4) dy = 1; else if (inp & 8) dy = -1;
     if (dx) {
+      if (p.curX > 187) p.curX = 187;
       p.curX += dx * spd;
       if (p.curX < 4) { p.curX = 4; if (p.camX > 0) p.camX--; }
       else if (p.curX > 187) { p.curX = 187; if (p.camX < 52) p.camX++; }
@@ -1516,12 +1681,13 @@ function PlusRunner(zx, prof) {
       if (p.curY < 4) { p.curY = 4; if (p.camY > 0) p.camY--; }
       else if (p.curY > 187) { p.curY = 187; if (p.camY < 52) p.camY++; }
     }
-    const tx = Math.min(62, Math.max(1, p.camX + (p.curX >> 4)));
+    const mapCurX = Math.min(191, p.curX);
+    const tx = Math.min(62, Math.max(1, p.camX + (mapCurX >> 4)));
     const ty = Math.min(62, Math.max(1, p.camY + (p.curY >> 4)));
 
     if (p.mode === 'place') {
-      if (edgeAlt) { p.mode = 'map'; return; }
-      if (edgeFire) {
+      if (edgeAlt || edgeRmb) { p.mode = 'map'; return; }
+      if (edgeFire || (edgeLmb && p.curX < 192)) {
         const spec = RV_BLDS[p.placeIdx];
         if (!rvCanPlace(spec.sz, tx, ty)) { p.msg = 'ЗАНЯТО!'; p.msgT = 25; return; }
         if (p.gold < spec.g || p.wood < spec.w) { p.msg = 'МАЛО РЕС.'; p.msgT = 25; p.mode = 'map'; return; }
@@ -1541,9 +1707,15 @@ function PlusRunner(zx, prof) {
       return;
     }
 
-    // Режим 'map': Alt — меню команд, Fire — умное RTS-действие по клетке под курсором.
-    if (edgeAlt) { p.menuCur = 0; p.mode = 'menu'; return; }
-    if (!edgeFire) return;
+    // Режим 'map': клик по кнопке [МЕНЮ] на правой панели или Alt → меню команд.
+    if (edgeAlt || (mOn && edgeLmb && p.curX >= 192 && p.curY >= 120)) { p.menuCur = 0; p.mode = 'menu'; return; }
+    // ПКМ на карте: если выделены юниты — сразу приказ (движение / атака / добыча), иначе — открыть меню команд!
+    if (mOn && edgeRmb) {
+      if (p.curX < 192 && p.sel.length) { rvIssueOrder(side, p, tx, ty, rvFindEntityAt(tx, ty)); return; }
+      p.menuCur = 0; p.mode = 'menu'; return;
+    }
+    const doClick = edgeFire || (mOn && edgeLmb && p.curX < 192);
+    if (!doClick) return;
     const hit = rvFindEntityAt(tx, ty);
     const ownU0 = side ? 48 : 0, ownU1 = ownU0 + 48;
     const ownB0 = side ? 40 : 8, ownB1 = ownB0 + 32;
@@ -1553,7 +1725,6 @@ function PlusRunner(zx, prof) {
     }
     if (hit && hit.kind === 'bld' && hit.id >= ownB0 && hit.id < ownB1) {
       const ba = rvBldAddr(hit.id), st4 = zx.mem(ba + 4);
-      // Если выделен рабочий и здание строится или повреждено — отправить чинить/достраивать!
       const peas = p.sel.find(u => { const a = rvUnitAddr(u); return zx.mem(a) && rvIsPeasant(side, zx.mem(a + 4)); });
       if (peas !== undefined && st4 >= 0x80 && st4 < 0xFF) {
         const pa = rvUnitAddr(peas);
@@ -1565,70 +1736,18 @@ function PlusRunner(zx, prof) {
       p.selBld = hit.id; p.sel = []; p.menuCur = 0; p.mode = 'bld';
       return;
     }
-    if (!p.sel.length) return;
-    // Приказ выделенным юнитам!
-    if (hit && hit.kind === 'unit' && (hit.id < ownU0 || hit.id >= ownU1)) {
-      // Атака вражеского юнита
-      for (const u of p.sel) {
-        const a = rvUnitAddr(u); if (!zx.mem(a)) continue;
-        zx.poke(a + 8, 0x80); zx.poke(a + 9, 0x04);
-        zx.poke(a + 10, tx); zx.poke(a + 11, ty); zx.poke(a + 12, hit.id);
-      }
-      p.msg = 'В АТАКУ!'; p.msgT = 25; return;
-    }
-    if (hit && hit.kind === 'bld' && hit.id >= 8 && (hit.id < ownB0 || hit.id >= ownB1)) {
-      // Атака вражеского здания (target = 0x80 + bldIdx)
-      const ba = rvBldAddr(hit.id), bx = zx.mem(ba), by = zx.mem(ba + 1);
-      for (const u of p.sel) {
-        const a = rvUnitAddr(u); if (!zx.mem(a)) continue;
-        zx.poke(a + 8, 0x80); zx.poke(a + 9, 0x04);
-        zx.poke(a + 10, bx); zx.poke(a + 11, by); zx.poke(a + 12, 0x80 + hit.id);
-      }
-      p.msg = 'ШТУРМ БАЗЫ!'; p.msgT = 25; return;
-    }
-    // Шахта золота (bld 0..7) — добыча золота рабочими!
-    if (hit && hit.kind === 'bld' && hit.id < 8) {
-      const ba = rvBldAddr(hit.id), mx = zx.mem(ba), my = zx.mem(ba + 1);
-      let any = false;
-      for (const u of p.sel) {
-        const a = rvUnitAddr(u); if (!zx.mem(a)) continue;
-        if (rvIsPeasant(side, zx.mem(a + 4))) {
-          zx.poke(a + 8, 0x80); zx.poke(a + 9, 0x07);
-          zx.poke(a + 10, mx); zx.poke(a + 11, my); zx.poke(a + 14, mx); zx.poke(a + 15, my);
-          any = true;
-        }
-      }
-      if (any) { p.msg = 'ДОБЫЧА ЗОЛ.'; p.msgT = 25; return; }
-    }
-    // Лес (тайл 0x40..0x4D или занятость 0x02) — рубка леса рабочими!
-    const tile = zx.mem(0x8000 + (ty << 6) + tx) & 0x7F;
-    if (tile >= 0x40 && tile < 0x4E) {
-      let any = false;
-      for (const u of p.sel) {
-        const a = rvUnitAddr(u); if (!zx.mem(a)) continue;
-        if (rvIsPeasant(side, zx.mem(a + 4))) {
-          zx.poke(a + 8, 0x80); zx.poke(a + 9, 0x06);
-          zx.poke(a + 10, tx); zx.poke(a + 11, ty); zx.poke(a + 14, tx); zx.poke(a + 15, ty);
-          any = true;
-        }
-      }
-      if (any) { p.msg = 'РУБКА ЛЕСА'; p.msgT = 25; return; }
-    }
-    // Иначе — марш / атака-марш к точке (tx, ty)
-    for (const u of p.sel) {
-      const a = rvUnitAddr(u); if (!zx.mem(a)) continue;
-      const isP = rvIsPeasant(side, zx.mem(a + 4));
-      zx.poke(a + 8, 0x80); zx.poke(a + 9, isP ? 0x02 : 0x03);
-      zx.poke(a + 10, tx); zx.poke(a + 11, ty);
-    }
+    rvIssueOrder(side, p, tx, ty, hit);
   }
   function rvStep() {
     if (!rv) rvInitPvp();
     rvTrackHarvestAndFog();
     if (!rv.winner) {
       const p1Alt = SPACE_ID >= 0 ? isKey(SPACE_ID) : 0;
-      rvStepCommander(0, zx.kempston & 0x1F, p1Alt);
-      rvStepCommander(1, p2keys & 0x1F, p2alt);
+      const m0 = { ...rvMouse[0] }, m1 = { ...rvMouse[1] };
+      rvMouse[0].dx = 0; rvMouse[0].dy = 0; rvMouse[0].lmb = 0; rvMouse[0].rmb = 0;
+      rvMouse[1].dx = 0; rvMouse[1].dy = 0; rvMouse[1].lmb = 0; rvMouse[1].rmb = 0;
+      rvStepCommander(0, zx.kempston & 0x1F, p1Alt, m0);
+      rvStepCommander(1, p2keys & 0x1F, p2alt, m1);
       const s0 = rvCountStats(0), s1 = rvCountStats(1);
       if (s1.blds === 0) rv.winner = 1;
       else if (s0.blds === 0) rv.winner = 2;
@@ -1739,26 +1858,50 @@ function PlusRunner(zx, prof) {
         if ((fog[i >> 3] >> (i & 7)) & 1) { mini[i] = 0; continue; }
         const occ = zx.mem(0x9000 + i), tl = zx.mem(0x8000 + i) & 0x7F;
         if (occ >= 0x38 && occ < 0x40) mini[i] = 4; // золотая шахта
-        else if (occ >= 0x40 && occ < 0x60) mini[i] = slot === 0 ? 5 : 6; // здание Людей
-        else if (occ >= 0x60 && occ < 0x80) mini[i] = slot === 1 ? 5 : 6; // здание Кунгов
-        else if (occ >= 0x80 && occ < 0xB0) mini[i] = slot === 0 ? 5 : 6; // юнит Людей
-        else if (occ >= 0xB0 && occ < 0xE0) mini[i] = slot === 1 ? 5 : 6; // юнит Кунгов
-        else if (tl >= 0x40 && tl < 0x4E) mini[i] = 2; // лес
+        else if (occ >= 0x40 && occ < 0x60) mini[i] = 5; // здание Людей (красный)
+        else if (occ >= 0x60 && occ < 0x80) mini[i] = 6; // здание Кунгов (синий)
+        else if (occ >= 0x80 && occ < 0xB0) mini[i] = 5; // юнит Людей (красный)
+        else if (occ >= 0xB0 && occ < 0xE0) mini[i] = 6; // юнит Кунгов (синий)
+        else if (rvIsForestTile(tl)) mini[i] = 2; // лес
         else if (tl === 0) mini[i] = 0;
         else mini[i] = 1; // снег
       }
     }
+    // Подкраска всех видимых зданий и юнитов «через точку»: Люди (side=0) — красным, Кунги (side=1) — синим.
+    const tints = [];
+    for (let b = 8; b < 72; b++) {
+      const a = rvBldAddr(b), bx = zx.mem(a), by = zx.mem(a + 1);
+      if (!bx || !by) continue;
+      const t = zx.mem(a + 2), sz = (t === 0x08 || t === 0x12) ? 2 : 3, side = b >= 40 ? 1 : 0;
+      const x0 = bx - 1, y0 = by - 1, x1 = sz === 2 ? bx : bx + 1, y1 = sz === 2 ? by : by + 1;
+      for (let ty2 = y0; ty2 <= y1; ty2++) {
+        const sy = (ty2 - p.camY) * 16;
+        if (sy < 0 || sy >= 192) continue;
+        for (let tx2 = x0; tx2 <= x1; tx2++) {
+          const sx = (tx2 - p.camX) * 16;
+          if (sx < 0 || sx >= 192 || rvFogGet(fog, tx2, ty2)) continue;
+          tints.push({ x: sx, y: sy, w: 16, h: 16, side });
+        }
+      }
+    }
+    for (let u = 0; u < 96; u++) {
+      const a = rvUnitAddr(u), ux = zx.mem(a), uy = zx.mem(a + 1);
+      if (!ux || uy >= 64 || rvFogGet(fog, ux, uy)) continue;
+      const sx = (ux - p.camX) * 16, sy = (uy - p.camY) * 16;
+      if (sx >= 0 && sx < 192 && sy >= 0 && sy < 192) tints.push({ x: sx, y: sy, w: 16, h: 16, side: u >= 48 ? 1 : 0 });
+    }
     // Цвет курсора: красный на враге, зелёный на ресурсе, иначе цвет фракции.
-    const tx = Math.min(62, Math.max(1, p.camX + (p.curX >> 4)));
+    const mapCurX = Math.min(191, p.curX);
+    const tx = Math.min(62, Math.max(1, p.camX + (mapCurX >> 4)));
     const ty = Math.min(62, Math.max(1, p.camY + (p.curY >> 4)));
-    let curCol = slot === 0 ? 13 : 14;
-    if (p.mode === 'map' && p.sel.length && !rvFogGet(fog, tx, ty)) {
+    let curCol = slot === 0 ? 10 : 13;
+    if (p.mode === 'map' && p.curX < 192 && p.sel.length && !rvFogGet(fog, tx, ty)) {
       const hit = rvFindEntityAt(tx, ty);
       const ownU0 = slot ? 48 : 0, ownB0 = slot ? 40 : 8;
       if (hit && ((hit.kind === 'unit' && (hit.id < ownU0 || hit.id >= ownU0 + 48)) ||
-                  (hit.kind === 'bld' && hit.id >= 8 && (hit.id < ownB0 || hit.id >= ownB0 + 32)))) curCol = 10;
+                  (hit.kind === 'bld' && hit.id >= 8 && (hit.id < ownB0 || hit.id >= ownB0 + 32)))) curCol = 14;
       else if (hit && hit.kind === 'bld' && hit.id < 8) curCol = 12;
-      else if ((zx.mem(0x8000 + (ty << 6) + tx) & 0x7F) >= 0x40 && (zx.mem(0x8000 + (ty << 6) + tx) & 0x7F) < 0x4E) curCol = 12;
+      else if (rvIsForestTile(zx.mem(0x8000 + (ty << 6) + tx) & 0x7F)) curCol = 12;
     }
     return {
       slot, camX: p.camX, camY: p.camY, curX: p.curX, curY: p.curY, curCol,
@@ -1767,7 +1910,7 @@ function PlusRunner(zx, prof) {
       placeOk: p.mode === 'place' ? rvCanPlace(RV_BLDS[p.placeIdx].sz, tx, ty) : false,
       placeTx: (tx - p.camX) * 16, placeTy: (ty - p.camY) * 16,
       menuItems: p.mode === 'menu' ? rvMenuItems(slot, p) : null,
-      selRects, selBldInfo, selTitle, selHp, selMaxHp,
+      selRects, selBldInfo, selTitle, selHp, selMaxHp, tints,
       msg: p.msgT > 0 ? p.msg : '', winner: rv.winner, mini
     };
   }
@@ -2033,7 +2176,7 @@ function PlusRunner(zx, prof) {
       }
     }
     if (R.two && co && coopHook(pc)) return true;
-    if (pc === prof.loop) {
+    if (pc === prof.loop && (!prof.loopSig || prof.loopSig.every((v, i) => zx.mem(pc + i) === v))) {
       const now = zx.rt(), T = prof.tick * F() / R.speed;
       if (!next || now - next > T * 2 || next - now > T * 2) { next = now; if (bb) prevBb = []; prevCam = -1; prevCamY = -1; }
       if (now < next) {                          // проход закончен раньше срока — ждём, как ждал бы медленный процессор
@@ -2058,7 +2201,7 @@ function PlusRunner(zx, prof) {
       }
       return false;
     }
-    if (prof.skipWait && pc === prof.skipWait[0]) {
+    if (prof.skipWait && pc === prof.skipWait[0] && (!prof.skipWaitSig || prof.skipWaitSig.every((v, i) => zx.mem(pc + i) === v))) {
       cpu.setState({ pc: prof.skipWait[1] });
       cpu.t += 10;
       return true;
@@ -2155,7 +2298,7 @@ function PlusRunner(zx, prof) {
     if (!R.active && (p2 || dual || ne || rv)) {
       if (dual) { tab[dual.R] &= ~4; dual = null; }
       p2 = null; inP2 = false; killP2 = false; trigger = 0; hero[1] = hero[2] = null;
-      p1Dead = p2Dead = p1Inv = p2Inv = 0; podOwner = 1; p1Cells.length = 0; ne = null; rv = null;
+      p1Dead = p2Dead = p1Inv = p2Inv = 0; podOwner = 1; p1Cells.length = 0; ne = null; rv = null; rvMouse = [mkRvM(), mkRvM()];
     }
     // Пока Plus сам рисует готовые кадры, построчный рендер zx.fb не нужен — экономим CPU без влияния на Z80.
     const skipVid = R.active && ticks.length >= 2 && zx.video;
@@ -2211,7 +2354,8 @@ function PlusRunner(zx, prof) {
           add(p.camX); add(p.camY); add(p.curX); add(p.curY); add32(p.gold); add32(p.wood);
           add(p.sel.length); for (let i = 0; i < p.sel.length; i++) add(p.sel[i]);
           add(p.selBld + 2); add(p.mode.charCodeAt(0)); add(p.menuCur); add(p.placeIdx);
-          add(p.prevInp); add(p.prevAlt);
+          add(p.prevInp); add(p.prevAlt); add(p.prevLmb | 0); add(p.prevRmb | 0);
+          const rm = rvMouse[s]; add(rm.on); add32(rm.dx); add32(rm.dy); add(rm.lmb); add(rm.rmb); add(rm.lmbNow); add(rm.rmbNow);
           const f = rv.fog[s]; for (let i = 0; i < 512; i++) add(f[i]);
         }
       } else add(0);
@@ -2228,6 +2372,7 @@ function PlusRunner(zx, prof) {
       prevU: Array.from(rv.prevU),
       P: rv.P.map(p => ({ ...p, sel: p.sel.slice() }))
     } : null,
+    rvMouse: rvMouse.map(m => ({ ...m })),
     p2: p2 ? Array.from(p2) : null,
     p1tmp: Array.from(p1tmp),
     bulletOwner: Array.from(bulletOwner),
@@ -2262,6 +2407,7 @@ function PlusRunner(zx, prof) {
       prevU: Uint8Array.from(s.rv.prevU),
       P: s.rv.P.map(p => ({ ...p, sel: p.sel.slice() }))
     } : null;
+    rvMouse = s.rvMouse ? s.rvMouse.map(m => ({ ...m })) : [mkRvM(), mkRvM()];
     p2 = s.p2 ? Uint8Array.from(s.p2) : null;
     if (s.p1tmp) p1tmp.set(s.p1tmp);
     bulletOwner.fill(1); if (s.bulletOwner) bulletOwner.set(s.bulletOwner.slice(0, bulletOwner.length));
@@ -2300,7 +2446,7 @@ function PlusRunner(zx, prof) {
     ticks.length = 0; moves = []; ev = null; prevEv = null; loose = 0; next = 0; lastLoop = -1e12; tab.fill(0);
     initTabs(); for (const s of prof.sprites) { s.vis.clear(); s.last = null; }
     coopTab(); p2 = null; dual = null; inP2 = false; killP2 = false; trigger = 0; hero[1] = hero[2] = null;
-    p1Dead = p2Dead = p1Inv = p2Inv = p2alt = 0; podOwner = 1; p1Cells.length = 0; ne = null; rv = null;
+    p1Dead = p2Dead = p1Inv = p2Inv = p2alt = 0; podOwner = 1; p1Cells.length = 0; ne = null; rv = null; rvMouse = [mkRvM(), mkRvM()];
     bbEv = null; curBb.length = 0; prevBb.length = 0; zx.beep1x = false; prevCam = -1; prevCamY = -1;
     visInit = false; R.subScroll = null;
     bulletOwner.fill(1);
@@ -2394,7 +2540,24 @@ function PlusRunner(zx, prof) {
     for (let j = 0; j < h; j++) { put(x, y + j); put(x + w - 1, y + j); }
   }
   function drawRavenHud(h, P) {
-    const fc = P[h.slot === 0 ? 13 : 14];
+    // Цвета фракций (ABGR): Люди — ярко-красный, Кунги — ярко-синий (для подкраски «через точку», миникарты и панели).
+    const COL_RED = 0xFF2828FF, COL_BLUE = 0xFFFF6828;
+    const fc = h.slot === 0 ? 0xFF4848FF : 0xFFFF9040;
+    // 0. Подкраска всех видимых персонажей и зданий «через точку» по чёрным пикселям спрайтов (P[0]).
+    if (h.tints) {
+      const blk = P[0];
+      for (let i = 0; i < h.tints.length; i++) {
+        const t = h.tints[i], tc = t.side === 0 ? COL_RED : COL_BLUE;
+        const x0 = Math.max(0, t.x), x1 = Math.min(192, t.x + t.w);
+        const y0 = Math.max(0, t.y), y1 = Math.min(192, t.y + t.h);
+        for (let py = y0; py < y1; py++) {
+          const row = (py + 24) * 320 + 32;
+          for (let px = x0; px < x1; px++) {
+            if (((px + (py >> 1)) & 1) === 0 && out[row + px] === blk) out[row + px] = tc;
+          }
+        }
+      }
+    }
     // 1. Выделение юнитов и полоски здоровья на карте (x=0..191, y=0..191)
     for (const r of h.selRects) {
       drawFrameRect(r.x, r.y, r.w, r.h, fc);
@@ -2415,25 +2578,15 @@ function PlusRunner(zx, prof) {
       drawFrameRect(px, py, sz, sz, P[h.placeOk ? 12 : 10]);
       drawFrameRect(px + 1, py + 1, sz - 2, sz - 2, P[h.placeOk ? 12 : 10]);
     }
-    // 2. Курсор фракции (яркая стрелка с чёрной обводкой — отлично видна на снегу и на тумане)
-    const cx = h.curX, cy = h.curY, cc = P[h.curCol];
-    const putC = (px, py, col) => { if (px >= 0 && px < 192 && py >= 0 && py < 192) out[(py + 24) * 320 + 32 + px] = col; };
-    for (let d = 0; d < 8; d++) {
-      for (let k = 0; k <= d; k++) {
-        if (k === 0 || k === d || d === 7) putC(cx + k, cy + d, P[0]);
-        else putC(cx + k, cy + d, cc);
-      }
-    }
-    putC(cx + 1, cy + 1, cc); putC(cx + 1, cy + 2, cc); putC(cx + 2, cy + 2, cc);
-    // 3. Правая панель PvP (x=192..255, y=0..191)
+    // 2. Правая панель PvP (x=192..255, y=0..191)
     drawRect(192, 0, 64, 192, P[0]);
     drawRect(192, 0, 1, 192, fc);
     drawPxText(195, 2, h.slot === 0 ? 'ЛЮДИ' : 'КУНГИ', fc);
     drawPxText(227, 2, String(h.units).padStart(2, ' ') + '/' + String(h.cap).padStart(2, ' '), P[h.units >= h.cap ? 10 : 15]);
     drawPxText(195, 10, 'З:' + String(h.gold).padStart(4, ' '), P[14]);
     drawPxText(195, 18, 'Л:' + String(h.wood).padStart(4, ' '), P[12]);
-    // 4. Живая 64×64 миникарта с туманом войны (x=192..255, y=26..89)
-    const MP = [P[0], P[7], P[4], P[5], P[14], P[h.slot === 0 ? 13 : 12], P[10]];
+    // 3. Живая 64×64 миникарта с туманом войны (x=192..255, y=26..89): Люди=красный, Кунги=синий
+    const MP = [P[0], P[7], P[4], P[5], P[14], COL_RED, COL_BLUE];
     for (let my = 0; my < 64; my++) {
       const dst = (my + 26 + 24) * 320 + 32 + 192, row = my << 6;
       for (let mx = 0; mx < 64; mx++) out[dst + mx] = MP[h.mini[row | mx]];
@@ -2446,7 +2599,7 @@ function PlusRunner(zx, prof) {
       if (ry < 90) { out[(ry + 24) * 320 + 32 + cx0] = P[15]; out[(ry + 24) * 320 + 32 + cx1] = P[15]; }
     }
     drawRect(192, 90, 64, 1, fc);
-    // 5. Нижняя командная панель (y=93..190)
+    // 4. Нижняя командная панель (y=93..190)
     if (h.mode === 'menu' && h.menuItems) {
       drawPxText(195, 93, 'КОМАНДЫ:', P[14]);
       for (let i = 0; i < h.menuItems.length; i++) {
@@ -2454,7 +2607,7 @@ function PlusRunner(zx, prof) {
         if (sel) drawRect(193, y - 1, 62, 8, P[1]);
         drawPxText(194, y, (sel ? '>' : ' ') + h.menuItems[i].label, P[sel ? 14 : 15]);
       }
-      drawPxText(194, 178, 'ОГН-ДА ПРБ', P[7]);
+      drawPxText(194, 178, 'ЛКМ/ОГН', P[7]);
     } else if (h.mode === 'bld' && h.selBldInfo) {
       const bi = h.selBldInfo;
       drawPxText(195, 93, h.selTitle, fc);
@@ -2478,8 +2631,8 @@ function PlusRunner(zx, prof) {
       drawPxText(195, 105, sp.name, fc);
       drawPxText(195, 115, sp.g + 'З ' + sp.w + 'Л', P[14]);
       drawPxText(195, 130, h.placeOk ? 'МЕСТО ОК' : 'ЗАНЯТО!', P[h.placeOk ? 12 : 10]);
-      drawPxText(195, 150, 'ОГН-СТРОЙ', P[15]);
-      drawPxText(195, 160, 'ПРБ-ОТМ.', P[7]);
+      drawPxText(195, 150, 'ЛКМ-СТРОЙ', P[15]);
+      drawPxText(195, 160, 'ПКМ-ОТМ.', P[7]);
     } else {
       if (h.selTitle) {
         drawPxText(195, 95, h.selTitle, fc);
@@ -2487,16 +2640,29 @@ function PlusRunner(zx, prof) {
       } else {
         drawPxText(195, 95, 'НЕТ ВЫБ.', P[7]);
       }
-      drawPxText(195, 124, 'ОГН-ДЕЙСТ', P[15]);
-      drawPxText(195, 134, 'ПРБ-МЕНЮ', P[14]);
-      if (h.msg) drawPxText(195, 156, h.msg, P[14]);
+      drawRect(195, 122, 58, 12, P[1]);
+      drawFrameRect(195, 122, 58, 12, fc, 256, 192);
+      drawPxText(205, 125, 'МЕНЮ', P[14]);
+      drawPxText(195, 140, 'ЛКМ-ВЫБОР', P[15]);
+      drawPxText(195, 149, 'ПКМ-ПРИК.', P[15]);
+      if (h.msg) drawPxText(195, 164, h.msg, P[14]);
     }
     if (h.winner) {
       drawRect(18, 72, 156, 36, P[0]);
       drawRect(18, 72, 156, 2, P[14]); drawRect(18, 106, 156, 2, P[14]);
-      drawPxText(34, 82, h.winner === 1 ? 'ПОБЕДА ЛЮДЕЙ!' : 'ПОБЕДА КУНГОВ!', P[h.winner === 1 ? 13 : 14]);
+      drawPxText(34, 82, h.winner === 1 ? 'ПОБЕДА ЛЮДЕЙ!' : 'ПОБЕДА КУНГОВ!', h.winner === 1 ? 0xFF4848FF : 0xFFFF9040);
       drawPxText(32, 94, 'БАЗА ВРАГА ПАЛА', P[15]);
     }
+    // 5. Курсор фракции поверх карты и панели (0..255, 0..191)
+    const cx = h.curX, cy = h.curY, cc = P[h.curCol];
+    const putC = (px, py, col) => { if (px >= 0 && px < 256 && py >= 0 && py < 192) out[(py + 24) * 320 + 32 + px] = col; };
+    for (let d = 0; d < 8; d++) {
+      for (let k = 0; k <= d; k++) {
+        if (k === 0 || k === d || d === 7) putC(cx + k, cy + d, P[0]);
+        else putC(cx + k, cy + d, cc);
+      }
+    }
+    putC(cx + 1, cy + 1, cc); putC(cx + 1, cy + 2, cc); putC(cx + 2, cy + 2, cc);
   }
   function eraseBbCells(cells) {
     for (let i = 0; i < cells.length; i += 11) {

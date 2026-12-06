@@ -50,7 +50,7 @@ def build(notes=None):
     for f in sorted((S / 'plus').glob('*')):
         if f.suffix.lower() == '.png':
             plusd[f.stem + '_pic'] = base64.b64encode(f.read_bytes()).decode()
-        elif f.suffix.lower() in ('.scl', '.trd', '.tap', '.tzx', '.z80', '.sna'):
+        elif f.suffix.lower() in ('.scl', '.trd', '.tap', '.tzx', '.z80', '.sna', '.fdi', '.fdz'):
             plusd[f.stem] = base64.b64encode(f.read_bytes()).decode()
 
     roms = (

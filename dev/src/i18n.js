@@ -355,6 +355,19 @@
     'Темп Plus для обоих': ['Plus tempo for both', 'Ritmo Plus para ambos'],
     'Темп Plus (выбирает хост)': ['Plus tempo (chosen by host)', 'Ritmo Plus (elegido por el anfitrión)'],
     'Бесконечные жизни': ['Infinite lives', 'Vidas infinitas'],
+    'Мышка': ['Mouse', 'Ratón'],
+    'Управление обычной мышью ПК (ЛКМ и ПКМ). Esc — пауза и возврат курсора.': [
+      'Control with a standard PC mouse (LMB & RMB). Esc pauses and releases the cursor.',
+      'Control con ratón estándar de PC (clic izq. y der.). Esc pausa y libera el cursor.'
+    ],
+    'Мышка включена: нажмите на экран игры · Esc — пауза и курсор': [
+      'Mouse enabled: click the game screen · Esc — pause & cursor',
+      'Ratón activado: haz clic en la pantalla · Esc — pausa y cursor'
+    ],
+    'пауза · нажмите на экран игры, чтобы вернуть мышь': [
+      'paused · click the game screen to recapture mouse',
+      'pausa · haz clic en el juego para recuperar el ratón'
+    ],
     'Бесконечные жизни: вкл': ['Infinite lives: on', 'Vidas infinitas: sí'],
     'Бесконечные жизни: выкл': ['Infinite lives: off', 'Vidas infinitas: no'],
     'Бесконечные жизни для обоих игроков. Включается до старта.': ['Infinite lives for both players. Set before starting.', 'Vidas infinitas para ambos jugadores. Se activa antes de empezar.'],

@@ -1,12 +1,12 @@
 {
-  "version": "0.78",
-  "min_exe": "0.74",
-  "bundle_url": "https://raw.githubusercontent.com/lkghost7/SpectraLumenZX/v0.78/updates/bundle.json.gz",
+  "version": "0.79",
+  "min_exe": "0.79",
+  "bundle_url": "https://raw.githubusercontent.com/lkghost7/SpectraLumenZX/v0.79/updates/bundle.json.gz",
   "bundle_fallback_url": "https://raw.githubusercontent.com/lkghost7/SpectraLumenZX/main/updates/bundle.json.gz",
-  "sha256": "3e99fe06ad90e46f8360266011fa0e57fc00e95ff21e6d69eda18115393991b0",
-  "size": 361108,
-  "notes": "Небольшие исправления интерфейса каталога и стабильности",
+  "sha256": "54033ea8b9fd6e7421cb45e00cc47820682725c6a41876a1d89795355a471e0f",
+  "size": 367032,
+  "notes": "Чёрный Ворон: бесшовный 2-дисковый релиз (заставка и меню без ручной смены дисков), галочка «Мышка» (ЛКМ/ПКМ + пауза по Esc) для одиночной и сетевой игры, в PvP базы разнесены по противоположным углам с подкраской рас «через точку» (красный/синий)",
   "feedback_url": "https://slzx-feedback.lkghost7.workers.dev",
   "exe_url": "https://github.com/lkghost7/SpectraLumenZX/releases/latest/download/SpectraLumenZX.exe",
-  "updated_at": "2026-12-05T23:38:55Z"
+  "updated_at": "2026-12-06T00:43:01Z"
 }

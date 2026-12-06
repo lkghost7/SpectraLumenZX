@@ -120,12 +120,12 @@ function trdAddBoot(disk) {
 }
 
 function Beta(zx) {
-  const wd = { disk: null };
+  const wd = { disk: null, diskB: null };
   let cmd = 0, status = 0, track = 0, sector = 1, data = 0, cyl = 0, side = 0, drive = 0, intrq = 0, drq = 0, dir = 1;
   let mode = 0, buf = null, pos = 0, len = 0, multi = false, type1 = true, intrqAt = 0, idc = 0;
   let wt = null, lastIO = -1e9;
   const now = () => zx.frameBase + zx.cpu.t;
-  const dsk = () => drive === 0 ? wd.disk : null;
+  const dsk = () => drive === 0 ? wd.disk : drive === 1 ? wd.diskB : null;
   const done = () => { mode = 0; drq = 0; intrq = 1; };
   const tick = () => { if (intrqAt && now() >= intrqAt) { intrqAt = 0; intrq = 1; } };
   function find() {
@@ -200,7 +200,7 @@ function Beta(zx) {
       case 2: sector = v; return;
       case 3:
         data = v;
-        if (mode === 2 && drq) { buf[pos++] = v; wd.disk.dirty = true; if (pos >= len) { if (multi) { sector = (sector + 1) & 255; startRW(true); } else done(); } }
+        if (mode === 2 && drq) { buf[pos++] = v; const d = dsk(); if (d) d.dirty = true; if (pos >= len) { if (multi) { sector = (sector + 1) & 255; startRW(true); } else done(); } }
         else if (mode === 3 && wt) wtByte(v);
         return;
       default:

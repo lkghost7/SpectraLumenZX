@@ -48,7 +48,7 @@
   // Свой roomVersion (PROTO + 2): несовместим со старыми v53/v54, но все 283 обычные игры остаются совместимыми.
   const PLUSNET = typeof PLUS_PROFILES === 'undefined' ? [] : PLUS_PROFILES.filter(p => p.coop).map(p => ({
     id: 'plus_' + p.id, t: p.title + ' Plus', n: p.year + ' · вдвоём, Plus: без тормозов и плавно', plus: p.id,
-    roomVersion: PROTO + 5,
+    roomVersion: p.id === 'raven' ? PROTO + 6 : PROTO + 5,
     ic: (typeof PLUS_DATA !== 'undefined' && PLUS_DATA[p.id + '_pic']) || '' }));
   const gameById = id => NETGAMES.find(g => g.id === id) || PLUSNET.find(g => g.id === id);
   const roomVersion = game => (game.roomVersion ?? PROTO) * 100 + NET_REV;
@@ -868,6 +868,7 @@
   // он без меня пройти не может, поэтому обе машины останавливаются на одном и том же месте.
   function pauseGame() {
     if (!started || syncing || pauseAt >= 0) return;
+    if (api().unlockMouse) api().unlockMouse();
     pauseAt = Math.max(nextIn, frame); pausedBy = myRole(); rstAsk = null;
     send(EV.PAUSE, { f: pauseAt, by: pausedBy, n: gen });
     chatSys('Вы поставили игру на паузу');
@@ -1135,6 +1136,9 @@
     unstage();
     loadGame(G3pre() ? np : 2, true);
     api().netCpu(pick && pick.plus ? 1 : startK);      // после загрузки: загрузка игры сбрасывает частоту на 3.5 МГц
+    if (pick && pick.id === 'plus_raven' && api().getRavenMouse && api().getRavenMouse()) {
+      api().toast('Мышка включена: нажмите на экран игры · Esc — пауза и курсор');
+    }
     frame = 0; mine = []; mine.hashAt = []; theirs = []; stalls = 0; desync = false; acc = 0;
     const zero = [0, 0, 0, 0, 0, 0, 0, 0, 0];
     for (let i = 0; i < delay; i++) { mine[i] = zero; theirs[i] = zero; }
@@ -1766,6 +1770,14 @@
           il.appendChild(ic); il.appendChild(el('span', '', 'Бесконечные жизни'));
           cb.appendChild(il);
         }
+        if (pick && pick.id === 'plus_raven' && api().getRavenMouse) {
+          const ml = el('label', 'netInfChk');
+          ml.title = 'Управление обычной мышью ПК (ЛКМ и ПКМ). Esc — пауза и возврат курсора.';
+          const mc = el('input'); mc.type = 'checkbox'; mc.checked = api().getRavenMouse();
+          mc.onchange = () => api().setRavenMouse(mc.checked);
+          ml.appendChild(mc); ml.appendChild(el('span', '', 'Мышка'));
+          cb.appendChild(ml);
+        }
         acts.appendChild(cb);
         body.appendChild(acts);
         if (!there) body.appendChild(el('div', 'note', 'Ждём второго игрока — кнопка загорится, когда он войдёт.'));
@@ -1784,6 +1796,14 @@
         }
         if (hasInf(pick)) {
           cb.appendChild(el('div', 'netInfState' + (hostInf ? ' on' : ''), hostInf ? 'Бесконечные жизни: вкл' : 'Бесконечные жизни: выкл'));
+        }
+        if (pick && pick.id === 'plus_raven' && api().getRavenMouse) {
+          const ml = el('label', 'netInfChk');
+          ml.title = 'Управление обычной мышью ПК (ЛКМ и ПКМ). Esc — пауза и возврат курсора.';
+          const mc = el('input'); mc.type = 'checkbox'; mc.checked = api().getRavenMouse();
+          mc.onchange = () => api().setRavenMouse(mc.checked);
+          ml.appendChild(mc); ml.appendChild(el('span', '', 'Мышка'));
+          cb.appendChild(ml);
         }
         acts.appendChild(cb);
         body.appendChild(acts);
@@ -1946,7 +1966,7 @@
     if (I.players > 1) line('Подключено к серверу: ' + I.players + ' (вы и друг).', 'ok');
   }
 
-  function open() { if (!nick) nick = makeNick(); render(); box.classList.add('show'); if (st === 'pick') refreshRooms(); }
+  function open() { if (api().unlockMouse) api().unlockMouse(); if (!nick) nick = makeNick(); render(); box.classList.add('show'); if (st === 'pick') refreshRooms(); }
   function close() { if (box) box.classList.remove('show'); closeModeMenu(); }
   const isOpen = () => !!box && box.classList.contains('show');
 
@@ -1963,6 +1983,9 @@
     log: () => jl.join('\n'),
     path: () => ({ mode: netMode, link: link ? link.st : '', direct: direct(), kind: link ? link.kind : '', why: rtcNote, text: pathLong(), ping: ping, delay: delay }),
     _dbg: { killRtc: () => { if (link && link.pc) { link.pc.close(); link._dead('проверка'); } }, link: () => link },
-    inRoom, askStop, asking, hideAsk, back, escape, paused: () => pauseAt >= 0, confirm: confirmAsk,
+    inRoom, askStop, asking, hideAsk, back, escape, paused: () => pauseAt >= 0, isPaused: () => started && pauseAt >= 0,
+    pauseFromMouse: () => { if (started && pauseAt < 0) pauseGame(); },
+    resumeFromMouse: () => { if (started && pauseAt >= 0) resumeGame(true); },
+    confirm: confirmAsk,
     seat: () => ({ np: started ? np : 0, slot: started ? mySlot : -1, gone: { ...goneAt } }) };   // для проверок: сколько игроков и моё место
 })();
