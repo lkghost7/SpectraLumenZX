@@ -316,26 +316,34 @@
   function filterAll() {
     if (!allRel) return;
     allFiltered = q ? allRows.filter(r => r.key.includes(q)) : allRows;
-    grid.innerHTML = '';
+    const reuse = !!(allBody && allBody.isConnected && grid.classList.contains('allTable'));
     applyGridMode();
     grid.scrollTop = 0;
     allShown = 0;
-    const wrap = el('div', 'catTbl');
-    const hdr = el('div', 'catTblRow catTblHead');
-    hdr.appendChild(el('div', 'catTblTitle', 'Игра'));
-    hdr.appendChild(el('div', 'catTblFirm', 'Фирма / Год'));
-    hdr.appendChild(el('div', 'catTblVer', 'Версия'));
-    hdr.appendChild(el('div', 'catTblSz', 'КБ'));
-    hdr.appendChild(el('div', 'catTblActs', ''));
-    wrap.appendChild(hdr);
-    allBody = el('div', 'catTblBody');
-    wrap.appendChild(allBody);
-    grid.appendChild(wrap);
-    if (!allFiltered.length) {
-      allBody.appendChild(el('div', 'catTblEmpty', 'Ничего не найдено'));
-    } else {
-      appendAllBatch();
+    if (!reuse) {
+      grid.innerHTML = '';
+      const wrap = el('div', 'catTbl');
+      const hdr = el('div', 'catTblRow catTblHead');
+      hdr.appendChild(el('div', 'catTblTitle', 'Игра'));
+      hdr.appendChild(el('div', 'catTblFirm', 'Фирма / Год'));
+      hdr.appendChild(el('div', 'catTblVer', 'Версия'));
+      hdr.appendChild(el('div', 'catTblSz', 'КБ'));
+      hdr.appendChild(el('div', 'catTblActs', ''));
+      wrap.appendChild(hdr);
+      allBody = el('div', 'catTblBody');
+      wrap.appendChild(allBody);
+      grid.appendChild(wrap);
     }
+    const fr = document.createDocumentFragment();
+    if (!allFiltered.length) {
+      fr.appendChild(el('div', 'catTblEmpty', 'Ничего не найдено'));
+    } else {
+      fillAllBatch(fr);
+    }
+    allBody.replaceChildren(fr);
+    allBody.classList.remove('catSwap');
+    void allBody.offsetWidth;
+    allBody.classList.add('catSwap');
     updateAllStatus();
   }
 
@@ -345,9 +353,7 @@
     else info.textContent = allRows.length + ' игр · все релизы (архив ' + (allData && (allData._total || allData.count) ? (allData._total || allData.count) : allRows.length) + ')';
   }
 
-  function appendAllBatch() {
-    if (!allBody || allShown >= allFiltered.length) return;
-    const fr = document.createDocumentFragment();
+  function fillAllBatch(fr) {
     const end = Math.min(allFiltered.length, allShown + ALL_BATCH);
     for (let i = allShown; i < end; i++) {
       const r = allFiltered[i];
@@ -377,8 +383,14 @@
       row.appendChild(acts);
       fr.appendChild(row);
     }
-    allBody.appendChild(fr);
     allShown = end;
+  }
+
+  function appendAllBatch() {
+    if (!allBody || allShown >= allFiltered.length) return;
+    const fr = document.createDocumentFragment();
+    fillAllBatch(fr);
+    allBody.appendChild(fr);
   }
 
   async function fetchAllEntry(r) {
@@ -460,9 +472,16 @@
     }
   }
 
+  let tabSig = '';
   function renderTabs() {
-    tabs.innerHTML = '';
     const list = allRel ? allSecs : secs;
+    const sig = (allRel ? 'A:' : 'V:') + list.map(s => s.name + '=' + s.n).join(',');
+    if (sig === tabSig && tabs.childElementCount === list.length) {
+      for (let i = 0; i < list.length; i++) tabs.children[i].classList.toggle('on', list[i].name === cur);
+      return;
+    }
+    tabSig = sig;
+    tabs.innerHTML = '';
     for (const s of list) {
       const b = el('button', 'catTab' + (s.n ? '' : ' empty') + (s.name === cur ? ' on' : '') + (VIRT.includes(s.name) ? ' big' : ''), nice(s.name));
       b.title = s.n ? (s.n + ' игр') : 'раздел пока пустой';
@@ -478,21 +497,20 @@
     if (busy) return;
     cur = name; renderTabs();
     const tok = ++loadTok;
-    const fromAll = grid.classList.contains('allTable');
-    if (fromAll) grid.classList.add('loading');
-    else { grid.innerHTML = ''; applyGridMode(); }
-    cards = []; icons = {}; seen.clear(); flight = 0; if (io) io.disconnect(); hidePeek();
+    const dimT = setTimeout(() => { if (tok === loadTok && grid) grid.classList.add('loading'); }, 90);
+    seen.clear(); flight = 0; if (io) io.disconnect(); hidePeek();
     info.textContent = 'Читаю список игр…';
     busy = true;
     const r = await call('games', name, false);
+    clearTimeout(dimT);
     busy = false;
     if (tok !== loadTok) return;
     if (!r || !r.ok) {
-      if (fromAll) grid.classList.remove('loading');
+      if (grid) grid.classList.remove('loading');
       info.textContent = 'Не получилось: ' + ((r && r.text) || 'нет связи');
       return;
     }
-    if (fromAll) { grid.innerHTML = ''; applyGridMode(true); grid.scrollTop = 0; }
+    icons = {};
     games = r.games.map((g, pi) => ({ ...g, _pi: pi }));
     const exList = extraFor(name);
     if (exList.length) {
@@ -500,7 +518,14 @@
       games.sort((a, b) => title(a).toLowerCase().localeCompare(title(b).toLowerCase()));
     }
     total = (r.total || r.games.length) + exList.length;
+    allBody = null;
+    applyGridMode();
+    grid.classList.remove('loading');
+    grid.scrollTop = 0;
     renderCards();
+    grid.classList.remove('catFade');
+    void grid.offsetWidth;
+    grid.classList.add('catFade');
     info.textContent = countTxt() + ' · загружаю картинки…';
     setupBlocks(tok);
   }
@@ -532,7 +557,7 @@
       fr.appendChild(c);
       cards.push(c);
     });
-    grid.appendChild(fr);
+    grid.replaceChildren(fr);
     if (q) filter();
   }
 

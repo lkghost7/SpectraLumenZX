@@ -1,12 +1,12 @@
 {
-  "version": "1.03",
+  "version": "1.04",
   "min_exe": "1.01",
-  "bundle_url": "https://raw.githubusercontent.com/lkghost7/SpectraLumenZX/v1.03/updates/bundle.json.gz",
+  "bundle_url": "https://raw.githubusercontent.com/lkghost7/SpectraLumenZX/v1.04/updates/bundle.json.gz",
   "bundle_fallback_url": "https://raw.githubusercontent.com/lkghost7/SpectraLumenZX/main/updates/bundle.json.gz",
-  "sha256": "8e669578c0735dc9b30dca5df448c974f090d0992ba2c43e001e9133732359ef",
-  "size": 432973,
-  "notes": "Plus-карточки: место под 2 настройки; Lode Runner 128K Plus: галочка «Без музыки» (одиночная и сеть) и короткий звук смерти при игре вдвоём",
+  "sha256": "9f14e2f94942ca011a84281c6b5190bdc35b0015efd8ff93cb96b33bd9983be2",
+  "size": 433227,
+  "notes": "Каталог игр: убрано моргание и просвечивание темы при переключении букв — плавная подмена списка",
   "feedback_url": "https://slzx-feedback.lkghost7.workers.dev",
   "exe_url": "https://github.com/lkghost7/SpectraLumenZX/releases/latest/download/SpectraLumenZX.exe",
-  "updated_at": "2026-12-06T22:41:08Z"
+  "updated_at": "2026-12-06T23:02:05Z"
 }
