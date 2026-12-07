@@ -483,6 +483,23 @@
     'Через ретранслятор Epic': ['Via Epic relay', 'Por repetidor Epic'],
     'P2P / ретранслятор': ['P2P / relay', 'P2P / repetidor'],
     'Epic · P2P / ретранслятор': ['Epic · P2P / relay', 'Epic · P2P / repetidor'],
+    'Прямое соединение с минимальным пингом; если напрямую не выйдет — автоматически переходит на Epic.': [
+      'Direct peer-to-peer with lowest ping; automatically falls back to Epic if direct connection fails.',
+      'Conexión directa con ping mínimo; si falla, cambia automáticamente a Epic.'
+    ],
+    'Напрямую (WebRTC) не получилось — автоматически перешли на Epic': [
+      'Direct (WebRTC) failed — automatically switched to Epic',
+      'Conexión directa (WebRTC) falló — cambio automático a Epic'
+    ],
+    'Напрямую не вышло — игра идёт через Epic': [
+      'Direct failed — playing via Epic',
+      'Directo falló — jugando vía Epic'
+    ],
+    'Связь: напрямую, Epic P2P (перешли после WebRTC)': ['Connection: direct Epic P2P (fallback from WebRTC)', 'Conexión: Epic P2P directo (tras WebRTC)'],
+    'Связь: через ретранслятор Epic (перешли после WebRTC)': ['Connection: via Epic relay (fallback from WebRTC)', 'Conexión: por repetidor Epic (tras WebRTC)'],
+    'Связь: Epic Online Services (перешли после WebRTC)': ['Connection: Epic Online Services (fallback from WebRTC)', 'Conexión: Epic Online Services (tras WebRTC)'],
+    'Напрямую (Epic P2P · запас после WebRTC)': ['Direct (Epic P2P · WebRTC fallback)', 'Directo (Epic P2P · respaldo WebRTC)'],
+    'Через ретранслятор Epic (запас после WebRTC)': ['Via Epic relay (WebRTC fallback)', 'Por repetidor Epic (respaldo WebRTC)'],
     'Прямое соединение между игроками (знакомство через Epic, запас — Photon). Минимальный пинг.': [
       'Direct peer-to-peer connection (paired via Epic, Photon fallback). Lowest ping.',
       'Conexión directa entre jugadores (vía Epic, respaldo Photon). Ping mínimo.'

@@ -1,12 +1,12 @@
 {
-  "version": "1.05",
+  "version": "1.06",
   "min_exe": "1.01",
-  "bundle_url": "https://raw.githubusercontent.com/lkghost7/SpectraLumenZX/v1.05/updates/bundle.json.gz",
+  "bundle_url": "https://raw.githubusercontent.com/lkghost7/SpectraLumenZX/v1.06/updates/bundle.json.gz",
   "bundle_fallback_url": "https://raw.githubusercontent.com/lkghost7/SpectraLumenZX/main/updates/bundle.json.gz",
-  "sha256": "9bdfce069e003ab36ffa54b01083cde9ecb6cb918719113f982e0e5f1ddbdc21",
-  "size": 433071,
-  "notes": "Kempston Mouse перенесена в окно «Настройки» (включена по умолчанию) и убрана из нижней панели",
+  "sha256": "4b179a85ea119a53dbdabfd6a3d4c39e1e6299eab2f82146a36049f80c99ae39",
+  "size": 433800,
+  "notes": "WebRTC: автоматический переход на Epic в той же комнате, если прямое соединение не открылось",
   "feedback_url": "https://slzx-feedback.lkghost7.workers.dev",
   "exe_url": "https://github.com/lkghost7/SpectraLumenZX/releases/latest/download/SpectraLumenZX.exe",
-  "updated_at": "2026-12-06T23:36:01Z"
+  "updated_at": "2026-12-07T00:34:21Z"
 }
