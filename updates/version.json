@@ -1,12 +1,12 @@
 {
-  "version": "1.06",
+  "version": "1.07",
   "min_exe": "1.01",
-  "bundle_url": "https://raw.githubusercontent.com/lkghost7/SpectraLumenZX/v1.06/updates/bundle.json.gz",
+  "bundle_url": "https://raw.githubusercontent.com/lkghost7/SpectraLumenZX/v1.07/updates/bundle.json.gz",
   "bundle_fallback_url": "https://raw.githubusercontent.com/lkghost7/SpectraLumenZX/main/updates/bundle.json.gz",
-  "sha256": "4b179a85ea119a53dbdabfd6a3d4c39e1e6299eab2f82146a36049f80c99ae39",
-  "size": 433800,
-  "notes": "WebRTC: автоматический переход на Epic в той же комнате, если прямое соединение не открылось",
+  "sha256": "8567aedc07be5195ce14e85211d8eb5357d7598cc5f800f8bedb75e8d9b7df6b",
+  "size": 434220,
+  "notes": "Заблокированы браузерные кнопки Назад/Вперёд и откат истории после горячего обновления",
   "feedback_url": "https://slzx-feedback.lkghost7.workers.dev",
   "exe_url": "https://github.com/lkghost7/SpectraLumenZX/releases/latest/download/SpectraLumenZX.exe",
-  "updated_at": "2026-12-07T00:34:21Z"
+  "updated_at": "2026-12-07T20:37:51Z"
 }

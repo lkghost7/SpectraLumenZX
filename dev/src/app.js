@@ -44,6 +44,42 @@
   const wake = () => { if (actx && actx.state !== 'running') actx.resume().catch(() => { }); };
   for (const ev of ['pointerdown', 'pointerup', 'keydown', 'keyup', 'click', 'drop', 'touchend']) addEventListener(ev, wake, true);
 
+  // Защита от браузерных «Назад/Вперёд» (боковые кнопки мыши, Alt+←/→, BrowserBack/Forward, свайп/история),
+  // чтобы после горячего обновления окно нельзя было «отмотать» на старый ZX.html.
+  (() => {
+    for (const ev of ['mousedown', 'mouseup', 'pointerdown', 'pointerup', 'auxclick']) {
+      addEventListener(ev, e => {
+        if (e.button === 3 || e.button === 4) { e.preventDefault(); e.stopPropagation(); }
+      }, true);
+    }
+    addEventListener('keydown', e => {
+      if (e.key === 'BrowserBack' || e.key === 'BrowserForward' || e.code === 'BrowserBack' || e.code === 'BrowserForward'
+        || (e.altKey && !e.ctrlKey && !e.metaKey && (e.code === 'ArrowLeft' || e.code === 'ArrowRight' || e.key === 'ArrowLeft' || e.key === 'ArrowRight'))) {
+        e.preventDefault(); e.stopPropagation();
+      }
+    }, true);
+    const lockHist = user => {
+      try {
+        if (!history.state || !history.state.slzx) history.replaceState({ slzx: 1 }, '');
+        history.pushState({ slzx: 2, u: user ? 1 : 0 }, '');
+      } catch (e) { }
+    };
+    lockHist(false);
+    const lockOnGesture = () => {
+      try { if (!history.state || !history.state.u) history.pushState({ slzx: 2, u: 1 }, ''); } catch (e) { }
+    };
+    addEventListener('pointerdown', lockOnGesture, { capture: true, once: true });
+    addEventListener('keydown', lockOnGesture, { capture: true, once: true });
+    addEventListener('popstate', () => { lockHist(true); });
+    try {
+      if (window.navigation && window.navigation.addEventListener) {
+        window.navigation.addEventListener('navigate', e => {
+          if (e.navigationType === 'traverse' && e.cancelable) e.preventDefault();
+        });
+      }
+    } catch (e) { }
+  })();
+
   // ---------- machine ----------
   const zx = Spectrum(roms, rate), tape = Tape(zx);
   zx.tape = tape; zx.onTrap = tape.trap;

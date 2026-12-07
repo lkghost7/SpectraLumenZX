@@ -969,9 +969,13 @@ def run_webview():
                         uri = res['uri']
                         def _reload():
                             try:
-                                win.load_url(uri)
+                                # Заменяем текущую запись истории, а не добавляем новую — чтобы кнопка «Назад» не откатывала версию
+                                win.evaluate_js('location.replace(' + json.dumps(uri) + ')')
                             except Exception:
-                                log('update reload:\n' + traceback.format_exc())
+                                try:
+                                    win.load_url(uri)
+                                except Exception:
+                                    log('update reload:\n' + traceback.format_exc())
                         t = threading.Timer(0.15, _reload)
                         t.daemon = True
                         t.start()
@@ -1066,6 +1070,25 @@ def run_webview():
                 except Exception:
                     crash('WebView2', 'не удалось перезагрузить страницу:\n' + traceback.format_exc())
         core.ProcessFailed += failed
+
+        try:
+            core.Settings.IsSwipeNavigationEnabled = False
+        except Exception:
+            pass
+
+        def nav_starting(sender, args):
+            try:
+                from urllib.parse import unquote
+                uri = unquote(str(args.Uri or '').split('#', 1)[0].split('?', 1)[0]).lower()
+                want = unquote(PAGE.as_uri().split('#', 1)[0].split('?', 1)[0]).lower()
+                if uri and want and uri != want:
+                    args.Cancel = True
+            except Exception:
+                pass
+        try:
+            core.NavigationStarting += nav_starting
+        except Exception:
+            pass
 
     try:
         webview.settings['DRAG_REGION_DIRECT_TARGET_ONLY'] = True
