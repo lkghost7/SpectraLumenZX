@@ -1,12 +1,12 @@
 {
-  "version": "1.07",
+  "version": "1.08",
   "min_exe": "1.01",
-  "bundle_url": "https://raw.githubusercontent.com/lkghost7/SpectraLumenZX/v1.07/updates/bundle.json.gz",
+  "bundle_url": "https://raw.githubusercontent.com/lkghost7/SpectraLumenZX/v1.08/updates/bundle.json.gz",
   "bundle_fallback_url": "https://raw.githubusercontent.com/lkghost7/SpectraLumenZX/main/updates/bundle.json.gz",
-  "sha256": "8567aedc07be5195ce14e85211d8eb5357d7598cc5f800f8bedb75e8d9b7df6b",
-  "size": 434220,
-  "notes": "Заблокированы браузерные кнопки Назад/Вперёд и откат истории после горячего обновления",
+  "sha256": "433ca8d8c6af5f5d42629bbf088aea45214907b32f8fee4ebc73e702bd15ff8f",
+  "size": 434996,
+  "notes": "Крупный цветной Ping в шапке окна сети и исправление вылета при переключении с WebRTC на Epic",
   "feedback_url": "https://slzx-feedback.lkghost7.workers.dev",
   "exe_url": "https://github.com/lkghost7/SpectraLumenZX/releases/latest/download/SpectraLumenZX.exe",
-  "updated_at": "2026-12-07T20:37:51Z"
+  "updated_at": "2026-12-07T21:34:44Z"
 }

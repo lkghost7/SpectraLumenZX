@@ -477,7 +477,8 @@ input[type=range]::-moz-range-thumb{width:14px;height:14px;border:0;border-radiu
 #netHud i{width:8px;height:8px;border-radius:50%;background:#8a93b8;flex:none}
 #netHud[data-q=good] i{background:#3ddc84;box-shadow:0 0 8px #3ddc84}
 #netHud[data-q=mid] i{background:#ffc93d;box-shadow:0 0 8px #ffc93d}
-#netHud[data-q=bad] i{background:#ff5470;box-shadow:0 0 8px #ff5470}
+#netHud[data-q=warm] i{background:#ff7a52;box-shadow:0 0 8px #ff7a52}
+#netHud[data-q=bad] i{background:#ff4560;box-shadow:0 0 8px #ff4560}
 #netQuit,#netPause{display:flex;align-items:center;gap:5px;height:24px;padding:0 9px 0 7px;border-radius:9px;color:#fff;font-size:12px;font-weight:800;
   background:rgba(255,255,255,.08);box-shadow:inset 0 0 0 1px rgba(255,255,255,.25)}
 #netQuit:hover{background:rgba(255,84,112,.35);box-shadow:inset 0 0 0 1px #ff5470}
@@ -549,6 +550,18 @@ input[type=range]::-moz-range-thumb{width:14px;height:14px;border:0;border-radiu
   .netNickClrBtn>span{display:none}
   .netNickBox>input{width:104px}
 }
+/* крупный цветной пинг в шапке окна сети (виден после соединения) */
+.netHeadPing{display:none;align-items:baseline;gap:6px;margin-right:14px;font-size:19px;font-weight:850;line-height:1;letter-spacing:.2px;white-space:nowrap;font-variant-numeric:tabular-nums;color:var(--ink2)}
+.netHeadPing.show{display:inline-flex}
+.netHeadPing b{font-weight:900}
+.netHeadPing[data-q=good]{color:#3ddc84;text-shadow:0 0 12px rgba(61,220,132,.32)}
+.netHeadPing[data-q=mid]{color:#ffc93d;text-shadow:0 0 12px rgba(255,201,61,.3)}
+.netHeadPing[data-q=warm]{color:#ff7a52;text-shadow:0 0 12px rgba(255,122,82,.3)}
+.netHeadPing[data-q=bad]{color:#ff4560;text-shadow:0 0 12px rgba(255,69,96,.35)}
+[data-mode=light] .netHeadPing[data-q=good],[data-mode=medium] .netHeadPing[data-q=good]{color:#0e8f4e;text-shadow:none}
+[data-mode=light] .netHeadPing[data-q=mid],[data-mode=medium] .netHeadPing[data-q=mid]{color:#b57200;text-shadow:none}
+[data-mode=light] .netHeadPing[data-q=warm],[data-mode=medium] .netHeadPing[data-q=warm]{color:#d4481c;text-shadow:none}
+[data-mode=light] .netHeadPing[data-q=bad],[data-mode=medium] .netHeadPing[data-q=bad]{color:#c91835;text-shadow:none}
 /* способ связи: кнопка в заголовке окна сети и выпадающий список */
 .netModeBtn{display:flex;align-items:center;gap:7px;height:30px;padding:0 10px 0 12px;margin-right:12px;border-radius:9px;font-size:12.5px;font-weight:800;
   color:var(--ink);background:var(--btn);box-shadow:inset 0 0 0 1px var(--line2);transition:.15s;white-space:nowrap}

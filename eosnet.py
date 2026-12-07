@@ -1339,6 +1339,8 @@ class EosHost:
             except queue.Empty:
                 break
             if op == 'hello':
+                if self.lobby_id:
+                    self._leave_or_destroy_lobby(quiet=True)
                 self._send_ws({'op': 'hello', 'rooms': self._public_rooms(), 'v': 1})
                 self._push_eos_info()
                 self._start_search()
@@ -1586,6 +1588,10 @@ class EosHost:
         def on_joined(info_ptr):
             c = info_ptr.contents
             if c.ResultCode != 0:
+                if not tried_search:
+                    # Кэш комнат мог содержать старый lobby_id после переключения режима — обновляем поиск и пробуем ещё раз
+                    self._start_search(on_done=lambda: self._cmd_join(m, tried_search=True))
+                    return
                 code_err = 32765 if c.ResultCode == 9004 else 32758
                 self._send_ws({'op': 'err', 'err': code_err, 'msg': 'EOS: ' + self._rstr(c.ResultCode), 'req': 'join'})
                 return
