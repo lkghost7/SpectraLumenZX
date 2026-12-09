@@ -483,6 +483,31 @@
     'Через ретранслятор Epic': ['Via Epic relay', 'Por repetidor Epic'],
     'P2P / ретранслятор': ['P2P / relay', 'P2P / repetidor'],
     'Epic · P2P / ретранслятор': ['Epic · P2P / relay', 'Epic · P2P / repetidor'],
+    'Прямое соединение с минимальным пингом (знакомство через Photon). Если напрямую не выйдет — выберите Epic.': [
+      'Direct peer-to-peer with lowest ping (paired via Photon). If direct fails, pick Epic.',
+      'Conexión directa con ping mínimo (emparejado vía Photon). Si falla, elige Epic.'
+    ],
+    'ИДЁТ СОЕДИНЕНИЕ…': ['CONNECTING…', 'CONECTANDO…'],
+    'Идёт соединение…': ['Connecting…', 'Conectando…'],
+    'Ждём второго игрока — кнопка загорится, когда соединение установится.': [
+      'Waiting for player 2 — the button will activate once connected.',
+      'Esperando al jugador 2 — el botón se activará al establecer conexión.'
+    ],
+    'Идёт установка прямого соединения (WebRTC) — кнопка загорится, когда канал откроется.': [
+      'Establishing direct connection (WebRTC) — the button will activate once open.',
+      'Estableciendo conexión directa (WebRTC) — el botón se activará al abrirse.'
+    ],
+    'Идёт установка соединения через Epic — кнопка загорится, когда связь установится.': [
+      'Establishing Epic connection — the button will activate once connected.',
+      'Estableciendo conexión por Epic — el botón se activará al conectar.'
+    ],
+    'Идёт проверка соединения со вторым игроком — кнопка станет активной, когда связь установится.': [
+      'Verifying connection with player 2 — the button will activate once ready.',
+      'Comprobando conexión con el jugador 2 — el botón se activará al estar listo.'
+    ],
+    'Соединяюсь с Photon (знакомство WebRTC)…': ['Connecting to Photon (WebRTC pairing)…', 'Conectando a Photon (emparejando WebRTC)…'],
+    'Соединяюсь с сервером Photon…': ['Connecting to Photon server…', 'Conectando al servidor Photon…'],
+    'Скрыть': ['Dismiss', 'Ocultar'],
     'Прямое соединение с минимальным пингом; если напрямую не выйдет — автоматически переходит на Epic.': [
       'Direct peer-to-peer with lowest ping; automatically falls back to Epic if direct connection fails.',
       'Conexión directa con ping mínimo; si falla, cambia automáticamente a Epic.'

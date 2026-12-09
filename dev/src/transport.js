@@ -153,8 +153,14 @@ class ZXRtc {
   }
   close(quiet) {
     clearTimeout(this.to); clearInterval(this.hb);
-    const pc = this.pc; this.pc = null;
-    if (pc) { try { pc.close(); } catch (e) { } }
+    const pc = this.pc, r = this.r, f = this.f;
+    this.pc = null; this.r = null; this.f = null;
+    this.pend = { s: '', c: [] };
+    if (r) { try { r.onopen = r.onclose = r.onmessage = null; r.close(); } catch (e) { } }
+    if (f) { try { f.onopen = f.onclose = f.onmessage = null; f.close(); } catch (e) { } }
+    if (pc) {
+      try { pc.onicecandidate = pc.onicegatheringstatechange = pc.oniceconnectionstatechange = pc.onconnectionstatechange = null; pc.close(); } catch (e) { }
+    }
     this.st = 'idle';
     if (!quiet) this._emit();
   }
@@ -172,10 +178,10 @@ class ZXRtc {
     const lAll = (L.host | 0) + (L.srflx | 0) + (L.relay | 0);
     if (!lAll && !rAll) return 'ни у вас, ни у второго WebRTC не нашёл ни одного сетевого адреса';
     if (!rAll) return 'от второго игрока не пришло ни одного адреса (у него WebRTC не запустился или сообщения через сервер не доходят)';
-    if (!L.srflx && !Rm.srflx) return 'ни у вас, ни у второго не отвечают STUN-серверы (свой внешний адрес не узнать — похоже, их блокирует провайдер)';
-    if (!L.srflx) return 'у вас не отвечают STUN-серверы — свой внешний адрес не узнать (похоже, блокирует провайдер)';
-    if (!Rm.srflx) return 'у второго игрока не отвечают STUN-серверы — его внешний адрес не узнать';
-    return 'адреса известны у обоих, но роутер/провайдер одного из игроков не пропускает входящие (строгий NAT) — помог бы ретранслятор TURN';
+    if (!L.srflx && !Rm.srflx) return 'ни у вас, ни у второго не отвечают STUN-серверы (свой внешний адрес не узнать — похоже, блокирует провайдер или VPN)';
+    if (!L.srflx) return 'у вас не отвечают STUN-серверы — свой внешний адрес не узнать (похоже, блокирует провайдер или VPN)';
+    if (!Rm.srflx) return 'у второго игрока не отвечают STUN-серверы — его внешний адрес не узнать (похоже, блокирует провайдер или VPN)';
+    return 'адреса известны у обоих, но роутер, провайдер или VPN одного из игроков не пропускает прямое соединение (строгий NAT)';
   }
   // словами — для значка на экране и окна сети
   label() {
@@ -196,7 +202,7 @@ class ZXWsClient {
     this.nr = 0; this.n = 0; this._rj = false; this.hb = 0; this.lastRx = 0; this.eosInfo = null;
     const nop = () => { };
     this.onStateChange = nop; this.onError = nop; this.onRoomListUpdate = nop; this.onJoinRoom = nop;
-    this.onActorJoin = nop; this.onActorSuspend = nop; this.onActorLeave = nop; this.onEvent = nop; this.onOperationResponse = nop; this.onEosInfo = nop;
+    this.onActorJoin = nop; this.onActorSuspend = nop; this.onActorLeave = nop; this.onEvent = nop; this.onOperationResponse = nop; this.onEosInfo = nop; this.onP2pErr = nop;
   }
   static get State() { return ZX_WS_STATE; }
   setUserId(u) { this.uid = u; }
@@ -248,6 +254,7 @@ class ZXWsClient {
     } else if (m.op === 'rooms') { this.rooms = m.list || []; try { this.onRoomListUpdate(); } catch (e) { } }
     else if (m.op === 'hb') return;
     else if (m.op === 'eos') { this.eosInfo = m; try { this.onEosInfo(m); } catch (e) { } return; }
+    else if (m.op === 'p2p_err') { try { this.onP2pErr(m); } catch (e) { } return; }
     else if (m.op === 'joined') {
       this._rj = false; this.room = { name: m.code, props: m.props || {} }; this.nr = m.nr; this.n = m.n;
       this._set(S.Joined); this.onJoinRoom(!!m.created);

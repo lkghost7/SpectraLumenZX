@@ -23,6 +23,30 @@ HUB_BUCKET_ID = 'SLZX_HUB'
 MAX_P2P_CHUNK = 1100        # EOS_P2P_MAX_PACKET_SIZE = 1170; запас под заголовок фрагмента
 MAX_WS_MSG = 1 << 20        # 1 МБ
 
+_P2P_CLOSE_REASONS = {
+    3: 'таймаут P2P — второй игрок не ответил (проверьте VPN или брандмауэр)',
+    4: 'слишком много открытых P2P-соединений Epic',
+    5: 'получено некорректное сообщение P2P',
+    6: 'получены повреждённые данные P2P',
+    7: 'не удалось установить канал Epic P2P/ретранслятор (проверьте VPN, интернет или брандмауэр)',
+    8: 'P2P-соединение оборвалось',
+    9: 'ошибка согласования Epic P2P (проверьте интернет или VPN)',
+    10: 'внутренняя ошибка Epic P2P',
+    11: 'второй игрок не принял P2P-соединение',
+}
+
+
+def _lobby_err_ru(rstr):
+    s = str(rstr or '')
+    lo = s.lower()
+    if 'notfound' in lo:
+        return 'комната уже закрыта или не найдена'
+    if 'toomanyplayers' in lo or 'full' in lo:
+        return 'в комнате уже нет свободных мест'
+    if 'noconnection' in lo or 'timedout' in lo or 'network' in lo:
+        return 'нет связи с серверами Epic (проверьте интернет или VPN)'
+    return 'ошибка Epic (' + s + ')'
+
 # ---------- ctypes-описания EOS C SDK v1.20.1.2 (#pragma pack(push, 8)) ----------
 EOS_Bool = c_int32
 EOS_EResult = c_int32
@@ -689,8 +713,9 @@ def _make_socket_id(name):
 
 # ---------- Лёгкий локальный WebSocket (только 127.0.0.1) ----------
 class _WsConn:
-    def __init__(self, w):
+    def __init__(self, w, ws_id=0):
         self.w = w
+        self.ws_id = ws_id
         self.alive = True
         self.uid = ''
         self.nick = ''
@@ -729,6 +754,9 @@ class EosHost:
         self._ws_conn = None
         self._hub_ws_conn = None
         self._ws_port = 0
+        self._ws_seq = 0
+        self._active_ws_id = 0
+        self._room_seq = 0
         self._stop_evt = threading.Event()
         self._ready_evt = threading.Event()
 
@@ -755,6 +783,7 @@ class EosHost:
         self.owner_puid_str = ''
         self.socket_name = ''
         self.peers = {}                 # puid_str -> EOS_ProductUserId
+        self._seen_peers = {}           # puid_str -> EOS_ProductUserId (для полной очистки P2P при выходе)
         self.peers_conn = {}            # puid_str -> 'direct' | 'relay'
         self._announced_peers = set()   # puid_str, для которых уже отправили 'aj' в JS
         self._search_busy = False
@@ -834,7 +863,7 @@ class EosHost:
     def stop_room(self):
         """Выйти из лобби (при смене способа связи), оставив EOS SDK инициализированным."""
         if self._eos_thread and self._eos_thread.is_alive():
-            self._cmd_q.put(('leave', {}))
+            self._cmd_q.put(('stop_room', {'_ws_seq': self._ws_seq}))
         return {'ok': True}
 
     def shutdown(self):
@@ -918,11 +947,13 @@ class EosHost:
             writer.write(('HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: %s\r\n\r\n' % acc).encode())
             await writer.drain()
 
-            c = _WsConn(writer)
             if is_hub:
+                c = _WsConn(writer, 0)
                 old = self._hub_ws_conn
                 self._hub_ws_conn = c
             else:
+                self._ws_seq += 1
+                c = _WsConn(writer, self._ws_seq)
                 old = self._ws_conn
                 self._ws_conn = c
             if old and old is not c:
@@ -969,7 +1000,7 @@ class EosHost:
                 else:
                     if self._ws_conn is c:
                         self._ws_conn = None
-                        self._cmd_q.put(('ws_closed', {}))
+                        self._cmd_q.put(('ws_closed', {'_ws_id': c.ws_id}))
 
     def _on_hub_ws_msg(self, c, m):
         op = m.get('op')
@@ -987,11 +1018,13 @@ class EosHost:
         if op == 'hello':
             c.uid = str(m.get('uid') or '')[:64]
             c.nick = str(m.get('nick') or '')[:40]
-            self._cmd_q.put(('hello', {'uid': c.uid, 'nick': c.nick}))
+            self._cmd_q.put(('hello', {'uid': c.uid, 'nick': c.nick, '_ws_id': c.ws_id}))
         elif op == 'name':
             c.nick = str(m.get('nick') or '')[:40]
-        elif op in ('create', 'join', 'leave', 'ev'):
-            self._cmd_q.put((op, m))
+        elif op in ('create', 'join', 'leave', 'ev', 'reset'):
+            d = dict(m)
+            d['_ws_id'] = c.ws_id
+            self._cmd_q.put((op, d))
 
     # ---------- Поток EOS SDK ----------
     def _rstr(self, r):
@@ -1079,8 +1112,11 @@ class EosHost:
             while not self._stop_evt.is_set():
                 eos.EOS_Platform_Tick(self.plat)
                 self._drain_cmds()
-                if self.ready and self.lobby_id:
-                    self._drain_p2p()
+                if self.ready:
+                    if self.lobby_id:
+                        self._drain_p2p()
+                    else:
+                        self._discard_p2p()
                 if self.ready and not self.lobby_id and self._ws_conn and not self._search_busy:
                     now = time.monotonic()
                     if now - self._last_search >= 2.5:
@@ -1208,6 +1244,7 @@ class EosHost:
             nr = _actor_nr(tp, self.owner_puid_str)
             if st == 0:  # JOINED
                 self.peers[tp] = c.TargetUserId
+                self._seen_peers[tp] = c.TargetUserId
                 self._accept_p2p(c.TargetUserId)
                 if tp not in self._announced_peers:
                     self._announced_peers.add(tp)
@@ -1215,9 +1252,14 @@ class EosHost:
             elif st == 2:  # DISCONNECTED
                 self._send_ws({'op': 'as', 'nr': nr})
             elif st in (1, 3, 5):  # LEFT / KICKED / CLOSED
-                self.peers.pop(tp, None)
+                rp_h = self.peers.pop(tp, None)
                 self.peers_conn.pop(tp, None)
                 self._announced_peers.discard(tp)
+                if rp_h and self.h_p2p and self.local_puid:
+                    try:
+                        self.eos.EOS_P2P_CloseConnection(self.h_p2p, byref(EOS_P2P_CloseConnectionOptions(ApiVersion=1, LocalUserId=self.local_puid, RemoteUserId=rp_h, SocketId=None)))
+                    except Exception:
+                        pass
                 self._update_conn_type()
                 self._send_ws({'op': 'al', 'nr': nr, 'n': len(self.peers) + 1})
         self._cbs.append(on_member_status)
@@ -1246,6 +1288,7 @@ class EosHost:
                 rp = self._puid_str(c.RemoteUserId)
                 if rp and rp != self.local_puid_str:
                     self.peers[rp] = c.RemoteUserId
+                    self._seen_peers[rp] = c.RemoteUserId
                     self._accept_p2p(c.RemoteUserId)
         self._cbs.append(on_p2p_req)
         nid = self.eos.EOS_P2P_AddNotifyPeerConnectionRequest(self.h_p2p, byref(EOS_P2P_AddNotifyPeerConnectionRequestOptions(ApiVersion=1, LocalUserId=self.local_puid, SocketId=None)), None, on_p2p_req)
@@ -1255,6 +1298,9 @@ class EosHost:
         @P2P_EST_CB_T
         def on_p2p_est(info_ptr):
             c = info_ptr.contents
+            sname = c.SocketId.contents.SocketName.decode('ascii', 'ignore') if c.SocketId else ''
+            if not self.socket_name or sname != self.socket_name:
+                return
             rp = self._puid_str(c.RemoteUserId)
             if rp:
                 self.peers_conn[rp] = 'direct' if c.NetworkType == 1 else 'relay' if c.NetworkType == 2 else ''
@@ -1263,14 +1309,21 @@ class EosHost:
         nid = self.eos.EOS_P2P_AddNotifyPeerConnectionEstablished(self.h_p2p, byref(EOS_P2P_AddNotifyPeerConnectionEstablishedOptions(ApiVersion=1, LocalUserId=self.local_puid, SocketId=None)), None, on_p2p_est)
         self._notif_ids.append(('p2p_est', nid))
 
-        # 5. Закрытие P2P-соединения
+        # 5. Закрытие P2P-соединения (и передача причины сбоя в интерфейс)
         @P2P_CLS_CB_T
         def on_p2p_cls(info_ptr):
             c = info_ptr.contents
+            sname = c.SocketId.contents.SocketName.decode('ascii', 'ignore') if c.SocketId else ''
+            if not self.socket_name or sname != self.socket_name:
+                return
             rp = self._puid_str(c.RemoteUserId)
             if rp:
                 self.peers_conn.pop(rp, None)
                 self._update_conn_type()
+            reason = int(c.Reason)
+            if self.lobby_id and reason in _P2P_CLOSE_REASONS:
+                self.log('EOS P2P closed: reason=%d peer=%s sock=%s' % (reason, rp, sname))
+                self._send_ws({'op': 'p2p_err', 'code': reason, 'msg': _P2P_CLOSE_REASONS[reason], 'puid': rp})
         self._cbs.append(on_p2p_cls)
         nid = self.eos.EOS_P2P_AddNotifyPeerConnectionClosed(self.h_p2p, byref(EOS_P2P_AddNotifyPeerConnectionClosedOptions(ApiVersion=1, LocalUserId=self.local_puid, SocketId=None)), None, on_p2p_cls)
         self._notif_ids.append(('p2p_cls', nid))
@@ -1310,13 +1363,41 @@ class EosHost:
         opt = EOS_P2P_AcceptConnectionOptions(ApiVersion=1, LocalUserId=self.local_puid, RemoteUserId=remote_puid, SocketId=pointer(sid))
         self.eos.EOS_P2P_AcceptConnection(self.h_p2p, byref(opt))
 
+    def _discard_p2p(self):
+        if not self.h_p2p or not self.local_puid:
+            return
+        sz = c_uint32(0)
+        sz_opt = EOS_P2P_GetNextReceivedPacketSizeOptions(ApiVersion=2, LocalUserId=self.local_puid, RequestedChannel=None)
+        rx_opt = EOS_P2P_ReceivePacketOptions(ApiVersion=2, LocalUserId=self.local_puid, MaxDataSizeBytes=2048, RequestedChannel=None)
+        for _ in range(64):
+            if self.eos.EOS_P2P_GetNextReceivedPacketSize(self.h_p2p, byref(sz_opt), byref(sz)) != 0 or sz.value == 0:
+                break
+            peer_id = EOS_ProductUserId()
+            sid = EOS_P2P_SocketId(ApiVersion=1)
+            ch = c_uint8(0)
+            written = c_uint32(0)
+            if self.eos.EOS_P2P_ReceivePacket(self.h_p2p, byref(rx_opt), byref(peer_id), byref(sid), byref(ch), ctypes.cast(self._recv_buf, c_void_p), byref(written)) != 0:
+                break
+
     def _reset_room_state(self):
-        if self.socket_name and self.h_p2p and self.local_puid:
-            try:
-                sid = _make_socket_id(self.socket_name)
-                self.eos.EOS_P2P_CloseConnections(self.h_p2p, byref(EOS_P2P_CloseConnectionsOptions(ApiVersion=1, LocalUserId=self.local_puid, SocketId=pointer(sid))))
-            except Exception:
-                pass
+        self._room_seq += 1
+        if self.h_p2p and self.local_puid:
+            if self.socket_name:
+                try:
+                    sid = _make_socket_id(self.socket_name)
+                    self.eos.EOS_P2P_CloseConnections(self.h_p2p, byref(EOS_P2P_CloseConnectionsOptions(ApiVersion=1, LocalUserId=self.local_puid, SocketId=pointer(sid))))
+                except Exception:
+                    pass
+            # Закрываем все старые P2P-связи с прошлыми игроками (с SocketId=None), чтобы при переключении режима не оставалось «хвостов»
+            all_peers = dict(self._seen_peers)
+            all_peers.update(self.peers)
+            for rp_h in all_peers.values():
+                try:
+                    self.eos.EOS_P2P_CloseConnection(self.h_p2p, byref(EOS_P2P_CloseConnectionOptions(ApiVersion=1, LocalUserId=self.local_puid, RemoteUserId=rp_h, SocketId=None)))
+                except Exception:
+                    pass
+            self._seen_peers.clear()
+            self._discard_p2p()
         self.lobby_id = ''
         self.lobby_code = ''
         self.lobby_props = {}
@@ -1338,24 +1419,49 @@ class EosHost:
                 op, m = self._cmd_q.get_nowait()
             except queue.Empty:
                 break
+            ws_id = m.get('_ws_id') if isinstance(m, dict) else None
             if op == 'hello':
+                cur_c = self._ws_conn
+                if ws_id is not None and (not cur_c or cur_c.ws_id != ws_id):
+                    continue
+                self._active_ws_id = ws_id or 0
                 if self.lobby_id:
                     self._leave_or_destroy_lobby(quiet=True)
+                else:
+                    self._discard_p2p()
                 self._send_ws({'op': 'hello', 'rooms': self._public_rooms(), 'v': 1})
                 self._push_eos_info()
+                self._last_search = 0.0
                 self._start_search()
-            elif op == 'create':
-                self._cmd_create(m)
-            elif op == 'join':
-                self._cmd_join(m)
-            elif op == 'leave':
-                self._leave_or_destroy_lobby(quiet=False)
-                self._start_search()
-            elif op == 'ws_closed':
-                if self.lobby_id:
+            elif op == 'stop_room':
+                # Не трогаем комнату, если после вызова stop_room уже успел открыться новый WebSocket
+                if m.get('_ws_seq', 0) != self._ws_seq:
+                    continue
+                if self.lobby_id or self._seen_peers:
                     self._leave_or_destroy_lobby(quiet=True)
-            elif op == 'ev':
-                self._cmd_send_ev(m)
+                self.rooms_cache = []
+                self.code_to_lobby = {}
+                self._last_search = 0.0
+                self._query_nat()
+            elif op in ('create', 'join', 'leave', 'ev', 'reset', 'ws_closed'):
+                if ws_id is not None and self._active_ws_id and ws_id != self._active_ws_id:
+                    continue
+                if op == 'create':
+                    self._cmd_create(m)
+                elif op == 'join':
+                    self._cmd_join(m)
+                elif op in ('leave', 'reset'):
+                    self._leave_or_destroy_lobby(quiet=(op == 'reset'))
+                    self.rooms_cache = []
+                    self.code_to_lobby = {}
+                    self._last_search = 0.0
+                    self._query_nat()
+                    self._start_search()
+                elif op == 'ws_closed':
+                    if self.lobby_id or self._seen_peers:
+                        self._leave_or_destroy_lobby(quiet=True)
+                elif op == 'ev':
+                    self._cmd_send_ev(m)
             elif op == 'hub_join':
                 self.hub_nick = str(m.get('nick') or 'Игрок')[:24]
                 if isinstance(m.get('st'), dict):
@@ -1440,6 +1546,7 @@ class EosHost:
             'n': str(attrs.get('n') or ''),
             'p': str(attrs.get('p') or ''),
             'v': v_int,
+            'm': str(attrs.get('m') or ''),
         }
         members = []
         for mi in range(mc):
@@ -1501,9 +1608,22 @@ class EosHost:
         self.eos.EOS_LobbySearch_Find(search, byref(EOS_LobbySearch_FindOptions(ApiVersion=1, LocalUserId=self.local_puid)), None, cb)
 
     # ---------- Создание / вход / выход из лобби ----------
+    def _destroy_or_leave_id(self, lid, is_host):
+        if not lid or not self.local_puid or not self.h_lobby:
+            return
+        if is_host:
+            cb = self._pin_cb(DESTROY_LOBBY_CB_T, lambda _i: None)
+            self.eos.EOS_Lobby_DestroyLobby(self.h_lobby, byref(EOS_Lobby_DestroyLobbyOptions(ApiVersion=1, LocalUserId=self.local_puid, LobbyId=lid.encode('utf-8'))), None, cb)
+        else:
+            cb = self._pin_cb(LEAVE_LOBBY_CB_T, lambda _i: None)
+            self.eos.EOS_Lobby_LeaveLobby(self.h_lobby, byref(EOS_Lobby_LeaveLobbyOptions(ApiVersion=1, LocalUserId=self.local_puid, LobbyId=lid.encode('utf-8'))), None, cb)
+
     def _cmd_create(self, m):
         if self.lobby_id:
             self._leave_or_destroy_lobby(quiet=True)
+        else:
+            self._reset_room_state()
+        seq = self._room_seq
         code = str(m.get('code') or '')[:16]
         props = dict(m.get('props') or {})
         max_m = max(2, min(8, int(m.get('max') or 2)))
@@ -1511,11 +1631,16 @@ class EosHost:
         def on_created(info_ptr):
             c = info_ptr.contents
             if c.ResultCode != 0 or not c.LobbyId:
-                self._send_ws({'op': 'err', 'err': 32766, 'msg': 'EOS: ' + self._rstr(c.ResultCode), 'req': 'create'})
+                if seq == self._room_seq:
+                    self._send_ws({'op': 'err', 'err': 32766, 'msg': _lobby_err_ru(self._rstr(c.ResultCode)), 'req': 'create'})
                 return
             lid = c.LobbyId.decode('utf-8', 'replace')
+            if seq != self._room_seq:
+                self._destroy_or_leave_id(lid, True)
+                return
             mod = EOS_HLobbyModification()
             if self.eos.EOS_Lobby_UpdateLobbyModification(self.h_lobby, byref(EOS_Lobby_UpdateLobbyModificationOptions(ApiVersion=1, LocalUserId=self.local_puid, LobbyId=lid.encode('utf-8'))), byref(mod)) != 0:
+                self._destroy_or_leave_id(lid, True)
                 self._send_ws({'op': 'err', 'err': 32766, 'msg': 'EOS: не удалось задать атрибуты комнаты', 'req': 'create'})
                 return
             attrs = [
@@ -1523,6 +1648,7 @@ class EosHost:
                 ('g', str(props.get('g') or '')),
                 ('n', str(props.get('n') or '')),
                 ('v', str(props.get('v') or 0)),
+                ('m', str(props.get('m') or 'epic')),
             ]
             if props.get('p'):
                 attrs.append(('p', str(props['p'])))
@@ -1534,8 +1660,12 @@ class EosHost:
                 self.eos.EOS_LobbyModification_AddAttribute(mod, byref(EOS_LobbyModification_AddAttributeOptions(ApiVersion=2, Attribute=pointer(ad), Visibility=0)))
 
             def on_updated(u_ptr):
+                if seq != self._room_seq:
+                    self._destroy_or_leave_id(lid, True)
+                    return
                 if u_ptr.contents.ResultCode != 0:
-                    self._send_ws({'op': 'err', 'err': 32766, 'msg': 'EOS UpdateLobby: ' + self._rstr(u_ptr.contents.ResultCode), 'req': 'create'})
+                    self._destroy_or_leave_id(lid, True)
+                    self._send_ws({'op': 'err', 'err': 32766, 'msg': _lobby_err_ru(self._rstr(u_ptr.contents.ResultCode)), 'req': 'create'})
                     return
                 self.lobby_id = lid
                 self.lobby_code = code
@@ -1569,31 +1699,41 @@ class EosHost:
         )
         self.eos.EOS_Lobby_CreateLobby(self.h_lobby, byref(clopt), None, cb)
 
-    def _cmd_join(self, m, tried_search=False):
+    def _cmd_join(self, m, tried_search=False, seq=None):
+        if seq is None:
+            if self.lobby_id:
+                self._leave_or_destroy_lobby(quiet=True)
+            else:
+                self._reset_room_state()
+            seq = self._room_seq
+        elif seq != self._room_seq:
+            return
         code = str(m.get('code') or '')[:16]
         entry = self.code_to_lobby.get(code)
         if not entry:
             if not tried_search:
-                self._start_search(on_done=lambda: self._cmd_join(m, tried_search=True))
+                self._start_search(on_done=lambda: self._cmd_join(m, tried_search=True, seq=seq))
                 return
-            self._send_ws({'op': 'err', 'err': 32758, 'msg': 'комнаты нет', 'req': 'join'})
+            self._send_ws({'op': 'err', 'err': 32758, 'msg': 'комната уже закрыта или не найдена', 'req': 'join'})
             return
         if entry.get('owner_puid') == self.local_puid_str:
             self._send_ws({'op': 'err', 'err': 32746, 'msg': 'Нельзя войти в свою комнату Epic с того же ПК', 'req': 'join'})
             return
         lid = entry['lobby_id']
-        if self.lobby_id:
-            self._leave_or_destroy_lobby(quiet=True)
 
         def on_joined(info_ptr):
             c = info_ptr.contents
+            if seq != self._room_seq:
+                if c.ResultCode == 0:
+                    self._destroy_or_leave_id(lid, False)
+                return
             if c.ResultCode != 0:
                 if not tried_search:
                     # Кэш комнат мог содержать старый lobby_id после переключения режима — обновляем поиск и пробуем ещё раз
-                    self._start_search(on_done=lambda: self._cmd_join(m, tried_search=True))
+                    self._start_search(on_done=lambda: self._cmd_join(m, tried_search=True, seq=seq))
                     return
                 code_err = 32765 if c.ResultCode == 9004 else 32758
-                self._send_ws({'op': 'err', 'err': code_err, 'msg': 'EOS: ' + self._rstr(c.ResultCode), 'req': 'join'})
+                self._send_ws({'op': 'err', 'err': code_err, 'msg': _lobby_err_ru(self._rstr(c.ResultCode)), 'req': 'join'})
                 return
             det = EOS_HLobbyDetails()
             props = dict(entry['props'])
@@ -1621,12 +1761,14 @@ class EosHost:
             for ps, ph in members:
                 if ps and ps != self.local_puid_str:
                     self.peers[ps] = ph
+                    self._seen_peers[ps] = ph
                     self._announced_peers.add(ps)
                     self._accept_p2p(ph)
             if owner_s and owner_s not in self.peers and owner_s != self.local_puid_str:
                 oh = self.eos.EOS_ProductUserId_FromString(owner_s.encode('utf-8'))
                 if oh:
                     self.peers[owner_s] = oh
+                    self._seen_peers[owner_s] = oh
                     self._announced_peers.add(owner_s)
                     self._accept_p2p(oh)
             my_nr = _actor_nr(self.local_puid_str, self.owner_puid_str)
@@ -1674,7 +1816,9 @@ class EosHost:
             Reliability=reliability,
             bDisableAutoAcceptConnection=0,
         )
-        self.eos.EOS_P2P_SendPacket(self.h_p2p, byref(opt))
+        r = self.eos.EOS_P2P_SendPacket(self.h_p2p, byref(opt))
+        if r != 0:
+            self.log('EOS_P2P_SendPacket failed: ' + self._rstr(r))
 
     def _cmd_send_ev(self, m):
         if not self.lobby_id or not self.socket_name or not self.peers:
@@ -1713,11 +1857,15 @@ class EosHost:
             r = self.eos.EOS_P2P_ReceivePacket(self.h_p2p, byref(rx_opt), byref(peer_id), byref(sid), byref(ch), ctypes.cast(self._recv_buf, c_void_p), byref(written))
             if r != 0 or written.value < 2:
                 break
+            sname = sid.SocketName.decode('ascii', 'ignore')
+            if not self.socket_name or sname != self.socket_name:
+                continue
             data = bytes(self._recv_buf[:written.value])
             ps = self._puid_str(peer_id)
             if ps and ps != self.local_puid_str:
                 if ps not in self.peers:
                     self.peers[ps] = peer_id
+                    self._seen_peers[ps] = peer_id
                     self._accept_p2p(peer_id)
                 if ps not in self._announced_peers:
                     self._announced_peers.add(ps)

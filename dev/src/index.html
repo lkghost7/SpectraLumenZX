@@ -69,6 +69,8 @@ svg{fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-l
 /* ---------- title bar ---------- */
 /* Сетевой режим: на верхней панели работают только «свернуть / на весь экран / закрыть»; частота процессора не меняется */
 .netLock header :is(#bCat,#bNet,#bar button,#bar .sep),.netLock #cCpu{pointer-events:none;opacity:.35;filter:grayscale(1)}
+#app.netOpen>header{z-index:60}
+#app.netOpen>header :is(#bCat,#bPlus,#bFb,#bLang,#bar button,#bar .sep){pointer-events:none;opacity:.35;filter:grayscale(1)}
 header{height:44px;flex:none;display:flex;align-items:center;gap:6px;padding:0 6px 0 14px;position:relative}
 #bar{display:flex;gap:6px;align-items:center}
 .mini.hold:active,.mini.on{color:#fff;background:var(--acc);box-shadow:none}
@@ -427,6 +429,16 @@ input[type=range]::-moz-range-thumb{width:14px;height:14px;border:0;border-radiu
 .netPlay.on{color:#fff;background:var(--acc);box-shadow:inset 0 0 0 3px var(--acc2),0 0 30px var(--accG)}
 .netPlay.on:hover{filter:brightness(1.12)}
 .netPlay:disabled{opacity:.45;cursor:default}
+.netPlay.connecting:disabled{opacity:.92;font-size:15.5px;letter-spacing:.9px;color:var(--warn);
+  background:color-mix(in srgb,var(--warn) 12%,var(--btn));box-shadow:inset 0 0 0 1.5px color-mix(in srgb,var(--warn) 65%,transparent);cursor:wait;animation:netConnPulse 1.3s ease-in-out infinite}
+@keyframes netConnPulse{0%,100%{opacity:.95}50%{opacity:.62}}
+.netErr{display:none;align-items:flex-start;gap:10px;padding:9px 12px;margin:2px 0 8px;border-radius:11px;font-size:12.5px;font-weight:700;line-height:1.4;
+  color:#ffd6dc;background:rgba(195,38,65,.22);box-shadow:inset 0 0 0 1px rgba(255,90,115,.62);user-select:text;-webkit-user-select:text}
+.netErr.show{display:flex}
+.netErrTx{flex:1;min-width:0;overflow-wrap:anywhere}
+.netErrX{flex:none;width:22px;height:22px;border-radius:6px;display:inline-flex;align-items:center;justify-content:center;font-size:16px;line-height:1;color:inherit;opacity:.8}
+.netErrX:hover{opacity:1;background:rgba(255,255,255,.14)}
+[data-mode=light] .netErr,[data-mode=medium] .netErr{color:#7f1024;background:rgba(220,45,75,.14);box-shadow:inset 0 0 0 1px rgba(190,30,55,.45)}
 .netRdy{height:58px;border-radius:14px;font-size:16px;font-weight:800;color:var(--ink);
   background:var(--btn);box-shadow:inset 0 0 0 2px var(--line2);transition:.15s}
 .netRdy:hover{background:var(--btnH)}
@@ -607,6 +619,7 @@ input[type=range]::-moz-range-thumb{width:14px;height:14px;border:0;border-radiu
 .netActs .netOnly{flex:1}
 .netOnly{display:flex;align-items:center;justify-content:center;min-height:56px;border-radius:14px;padding:0 16px;font-weight:800;color:var(--ink2);
   box-shadow:inset 0 0 0 1px var(--line,rgba(255,255,255,.15));text-align:center}
+.netOnly.connecting{color:var(--warn);background:color-mix(in srgb,var(--warn) 10%,transparent);box-shadow:inset 0 0 0 1.5px color-mix(in srgb,var(--warn) 55%,transparent);animation:netConnPulse 1.3s ease-in-out infinite}
 /* надпись на стартовом экране после обрыва */
 #netMsg{padding:9px 18px;border-radius:12px;font-size:14.5px;font-weight:800;color:#fff;background:rgba(150,30,55,.72);
   box-shadow:inset 0 0 0 1px #ff5470,0 0 24px rgba(255,84,112,.35);backdrop-filter:blur(6px)}
@@ -773,7 +786,8 @@ canvas.rvLock{cursor:none}
 /* ---------- sheets ---------- */
 #sheet,#picker,#netSheet{position:absolute;inset:0;z-index:62;display:none;align-items:center;justify-content:center;background:var(--veil);backdrop-filter:blur(6px)}
 #picker{z-index:70}
-#netSheet{z-index:58}
+#netSheet{z-index:58;padding-top:44px}
+.fs #netSheet{padding-top:0}
 #sheet.show,#picker.show,#netSheet.show{display:flex}
 .card{width:min(680px,calc(100% - 28px));max-height:calc(100% - 28px);display:flex;flex-direction:column;border-radius:18px;
   background:var(--card);box-shadow:inset 0 0 0 1px var(--line2),0 30px 90px var(--shadow)}
@@ -963,10 +977,10 @@ select option{background:var(--panel);color:var(--ink)}
 /* ---------- native frameless window ---------- */
 .grip{position:absolute;z-index:90;display:none}
 .frameless .grip{display:block}
-.grip.e{right:0;top:10px;bottom:10px;width:5px;cursor:ew-resize}
-.grip.w{left:0;top:10px;bottom:10px;width:5px;cursor:ew-resize}
-.grip.s{bottom:0;left:10px;right:10px;height:5px;cursor:ns-resize}
-.grip.n{top:0;left:10px;right:90px;height:3px;cursor:ns-resize}
+.grip.e{right:0;top:10px;bottom:10px;width:6px;cursor:ew-resize}
+.grip.w{left:0;top:10px;bottom:10px;width:6px;cursor:ew-resize}
+.grip.s{bottom:0;left:10px;right:10px;height:6px;cursor:ns-resize}
+.grip.n{top:0;left:10px;right:90px;height:5px;cursor:ns-resize}
 .grip.se{right:0;bottom:0;width:14px;height:14px;cursor:nwse-resize}
 .grip.sw{left:0;bottom:0;width:14px;height:14px;cursor:nesw-resize}
 .grip.nw{left:0;top:0;width:10px;height:10px;cursor:nwse-resize}
