@@ -1,12 +1,12 @@
 {
-  "version": "1.10",
+  "version": "1.11",
   "min_exe": "1.01",
-  "bundle_url": "https://raw.githubusercontent.com/lkghost7/SpectraLumenZX/v1.10/updates/bundle.json.gz",
+  "bundle_url": "https://raw.githubusercontent.com/lkghost7/SpectraLumenZX/v1.11/updates/bundle.json.gz",
   "bundle_fallback_url": "https://raw.githubusercontent.com/lkghost7/SpectraLumenZX/main/updates/bundle.json.gz",
-  "sha256": "7e271da4560382b1d5cf712525227ca49d1840850350484c421d6aad51b8b0b8",
-  "size": 438912,
-  "notes": "Photon переведён на стабильный регион ru (исправлено бесконечное «переподключение…» в WebRTC и Photon на сервере eu) и добавлен показ реальной ошибки подключения в списке комнат",
+  "sha256": "d972b3606efd2bf0791c29bd8ce09c321867f380861f965d19e0120fd10a30bd",
+  "size": 439191,
+  "notes": "WebRTC: второй контур знакомства через Epic при любой недоступности, таймауте или переполнении Photon",
   "feedback_url": "https://slzx-feedback.lkghost7.workers.dev",
   "exe_url": "https://github.com/lkghost7/SpectraLumenZX/releases/latest/download/SpectraLumenZX.exe",
-  "updated_at": "2026-12-09T18:35:01Z"
+  "updated_at": "2026-12-09T18:41:51Z"
 }

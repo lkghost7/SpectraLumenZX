@@ -483,6 +483,14 @@
     'Через ретранслятор Epic': ['Via Epic relay', 'Por repetidor Epic'],
     'P2P / ретранслятор': ['P2P / relay', 'P2P / repetidor'],
     'Epic · P2P / ретранслятор': ['Epic · P2P / relay', 'Epic · P2P / repetidor'],
+    'Прямое соединение с минимальным пингом (знакомство через Photon, запас — Epic). Если напрямую не выйдет — выберите Epic.': [
+      'Direct peer-to-peer with lowest ping (paired via Photon, Epic backup). If direct fails, pick Epic.',
+      'Conexión directa con ping mínimo (emparejado vía Photon, respaldo Epic). Si falla, elige Epic.'
+    ],
+    'Photon недоступен — знакомлю WebRTC через Epic…': [
+      'Photon unavailable — pairing WebRTC via Epic…',
+      'Photon no disponible — emparejando WebRTC vía Epic…'
+    ],
     'Прямое соединение с минимальным пингом (знакомство через Photon). Если напрямую не выйдет — выберите Epic.': [
       'Direct peer-to-peer with lowest ping (paired via Photon). If direct fails, pick Epic.',
       'Conexión directa con ping mínimo (emparejado vía Photon). Si falla, elige Epic.'
