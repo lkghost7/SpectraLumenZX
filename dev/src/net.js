@@ -4,7 +4,7 @@
 // по очереди, поэтому обе машины идут такт в такт. Игры для сети вшиты в программу.
 (function () {
   const APP_ID = 'dfbc98d5-0a90-44ba-acbc-b65e72744719';
-  const REGION = 'eu';
+  const REGION = 'ru';
   const PROTO = 9;
   const EV = { IN: 1, LOBBY: 2, START: 3, HASH: 4, STATE: 5, BYE: 6, PING: 7, PONG: 8, NEED: 9, REDO: 10, RESET: 11, READY: 12, OVER: 13, SIG: 14, NOP2P: 15,
     CHAT: 16, PAUSE: 17, RST: 18, GONE: 19 };
@@ -406,13 +406,12 @@
       if (lbc !== cur) return;
       lastErr = (m || '') + ' [' + c + ']';
       if ((c === 32757 || c === 32762) && fallbackRtc('err ' + c)) return;
-      if (st !== 'pick') {
-        const reason = (c === 32757 || c === 32762)
-          ? 'Сервер Photon переполнен (достигнут лимит игроков). Выберите Epic или По IP.'
-          : 'Ошибка связи (' + transportLabel() + '): ' + (m || ('код ' + c));
-        if (st === 'wait') { leave(false); toPick(reason); }
-        else showNetErr(reason);
-      }
+      if (st === 'pick') { updRooms(); return; }
+      const reason = (c === 32757 || c === 32762)
+        ? 'Сервер Photon переполнен (достигнут лимит игроков). Выберите Epic или По IP.'
+        : 'Ошибка связи (' + transportLabel() + '): ' + (m || ('код ' + c));
+      if (st === 'wait') { leave(false); toPick(reason); }
+      else showNetErr(reason);
     };
     cur.onStateChange = s => {
       if (lbc !== cur) return;
@@ -2389,7 +2388,8 @@
       ? (!ipUrl() ? 'Введите адрес хоста и нажмите «Подключиться».' : lbc && lbc.isConnectedToMaster() ? 'Хост ещё не создал комнату — список обновляется сам.' : 'Подключаюсь к хосту…')
       : useEosClient()
       ? (eosErr ? '✗ ' + eosErr : lbc && lbc.isConnectedToMaster() ? 'Пока никто не играет — список обновляется сам.' : 'Подключаюсь к Epic Online Services…')
-      : lbc ? 'Пока никто не играет — список обновляется сам.' : 'Ищу комнаты…'));
+      : (lbc && lbc.isConnectedToMaster() ? 'Пока никто не играет — список обновляется сам.'
+        : lastErr ? '✗ Нет связи с сервером Photon (' + lastErr + ') — переподключаюсь…' : 'Подключаюсь к серверу Photon…')));
     for (const item of merged) {
       const r2 = item.r, g = item.game, prot = r2.getCustomProperty('p');
       const rt = roomTransport(r2, item.src, g);

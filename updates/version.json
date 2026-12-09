@@ -1,12 +1,12 @@
 {
-  "version": "1.09",
+  "version": "1.10",
   "min_exe": "1.01",
-  "bundle_url": "https://raw.githubusercontent.com/lkghost7/SpectraLumenZX/v1.09/updates/bundle.json.gz",
+  "bundle_url": "https://raw.githubusercontent.com/lkghost7/SpectraLumenZX/v1.10/updates/bundle.json.gz",
   "bundle_fallback_url": "https://raw.githubusercontent.com/lkghost7/SpectraLumenZX/main/updates/bundle.json.gz",
-  "sha256": "478bf8840ba783bc943f6d9eb4518b5d830e38bc59f7c38d622d1b089c4b94d6",
-  "size": 438865,
-  "notes": "Окно сети можно перетаскивать и менять размер; WebRTC снова через Photon; полная очистка соединений при выходе и смене транспорта; автовыбор транспорта по комнате; блокировка кнопки Начать игру («Идёт соединение…») до установки связи и показ причины сбоя хосту и гостю",
+  "sha256": "7e271da4560382b1d5cf712525227ca49d1840850350484c421d6aad51b8b0b8",
+  "size": 438912,
+  "notes": "Photon переведён на стабильный регион ru (исправлено бесконечное «переподключение…» в WebRTC и Photon на сервере eu) и добавлен показ реальной ошибки подключения в списке комнат",
   "feedback_url": "https://slzx-feedback.lkghost7.workers.dev",
   "exe_url": "https://github.com/lkghost7/SpectraLumenZX/releases/latest/download/SpectraLumenZX.exe",
-  "updated_at": "2026-12-09T13:55:17Z"
+  "updated_at": "2026-12-09T18:35:01Z"
 }

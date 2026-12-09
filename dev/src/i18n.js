@@ -505,6 +505,7 @@
       'Verifying connection with player 2 — the button will activate once ready.',
       'Comprobando conexión con el jugador 2 — el botón se activará al estar listo.'
     ],
+    'Подключаюсь к серверу Photon…': ['Connecting to Photon server…', 'Conectando al servidor Photon…'],
     'Соединяюсь с Photon (знакомство WebRTC)…': ['Connecting to Photon (WebRTC pairing)…', 'Conectando a Photon (emparejando WebRTC)…'],
     'Соединяюсь с сервером Photon…': ['Connecting to Photon server…', 'Conectando al servidor Photon…'],
     'Скрыть': ['Dismiss', 'Ocultar'],
