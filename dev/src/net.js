@@ -2162,9 +2162,9 @@
     else if (now - tuneAt > 1000) {
       tuneAt = now;
       const want = autoDelay();
-      if (stallWin >= 6 && delay < Math.min(8, want + 2)) delay++;
+      if (delay < want) delay++;
+      else if (stallWin >= 6 && delay < Math.min(8, want + 2)) delay++;
       else if (stallWin <= 1 && delay > want) delay--;
-      else if (!stallWin && delay < want) delay++;
       stallWin = 0;
     }
 
