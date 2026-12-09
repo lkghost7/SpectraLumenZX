@@ -423,7 +423,7 @@ input[type=range]::-moz-range-thumb{width:14px;height:14px;border:0;border-radiu
 .netKeys{height:40px;margin-left:auto;padding:0 18px;border-radius:12px;font-size:13.5px;font-weight:800;color:var(--ink);
   background:var(--well);box-shadow:inset 0 0 0 2px var(--line2);transition:.15s}
 .netKeys:hover{background:var(--btnH);box-shadow:inset 0 0 0 2px var(--acc2)}
-.netActs{display:grid;grid-template-columns:1fr 190px;gap:12px;margin:14px 0 6px}
+.netActs{display:grid;grid-template-columns:1fr 204px;align-items:center;gap:12px;margin:14px 0 6px}
 .netPlay{height:58px;border-radius:14px;font-size:19px;font-weight:850;letter-spacing:2px;color:var(--ink2);
   background:var(--btn);box-shadow:inset 0 0 0 1px var(--line);transition:.15s}
 .netPlay.on{color:#fff;background:var(--acc);box-shadow:inset 0 0 0 3px var(--acc2),0 0 30px var(--accG)}
@@ -445,10 +445,11 @@ input[type=range]::-moz-range-thumb{width:14px;height:14px;border:0;border-radiu
 .netRdy.on{color:#fff;background:color-mix(in srgb,var(--acc) 42%,transparent);box-shadow:inset 0 0 0 2px var(--acc2),0 0 18px var(--accG)}
 .netExit{display:flex;justify-content:flex-end;align-items:center;gap:10px;margin:8px 0 2px}
 /* частота процессора в комнате: выбирает хост, у второго — только показ */
-.netCpu{display:flex;flex-direction:column;justify-content:center;gap:6px;min-width:0}
+.netCpu{display:flex;flex-direction:column;justify-content:center;gap:4px;min-width:0}
 .netCpuLab{color:var(--ink2);font-size:11px;font-weight:750;letter-spacing:.5px;text-transform:uppercase}
+.netCpuSep{margin-top:4px;padding-top:6px;border-top:1px solid var(--line)}
 .netCpuSl{width:100%;margin:0;accent-color:var(--acc)}
-.netCpuVal{font-size:14px;font-weight:800;color:var(--ink)}
+.netCpuVal{font-size:13.5px;font-weight:800;color:var(--ink)}
 .netInfChk{display:inline-flex;align-items:center;gap:6px;margin-top:2px;font-size:12px;font-weight:750;color:var(--ink);cursor:pointer;user-select:none}
 .netInfChk input{margin:0;accent-color:var(--acc);width:14px;height:14px;cursor:pointer}
 .netInfState{margin-top:2px;font-size:12px;font-weight:750;color:var(--ink2)}

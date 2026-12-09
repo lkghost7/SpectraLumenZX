@@ -513,6 +513,16 @@
       'Verifying connection with player 2 — the button will activate once ready.',
       'Comprobando conexión con el jugador 2 — el botón se activará al estar listo.'
     ],
+    'Задержка ввода': ['Input delay', 'Retardo de entrada'],
+    'Задержка ввода (выбирает хост)': ['Input delay (set by host)', 'Retardo de entrada (anfitrión)'],
+    'Задержка ввода подберётся сама (Авто), когда второй игрок подключится.': [
+      'Input delay will be set automatically (Auto) once player 2 connects.',
+      'El retardo de entrada se ajustará automáticamente (Auto) cuando se conecte el jugador 2.'
+    ],
+    '0 — Авто (подбирается по пингу). 1–8 кадров (20–160 мс) — вручную для обоих игроков. Двойной щелчок — Авто.': [
+      '0 — Auto (adjusted by ping). 1–8 frames (20–160 ms) — manual for both players. Double-click for Auto.',
+      '0 — Auto (según el ping). 1–8 fotogramas (20–160 ms) — manual para ambos. Doble clic para Auto.'
+    ],
     'Подключаюсь к серверу Photon…': ['Connecting to Photon server…', 'Conectando al servidor Photon…'],
     'Соединяюсь с Photon (знакомство WebRTC)…': ['Connecting to Photon (WebRTC pairing)…', 'Conectando a Photon (emparejando WebRTC)…'],
     'Соединяюсь с сервером Photon…': ['Connecting to Photon server…', 'Conectando al servidor Photon…'],

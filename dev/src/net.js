@@ -190,6 +190,12 @@
   const rosterNp = () => Math.min(3, 1 + roster.length);
   let netCpuSel = cpuOk(lsGet('zx.netcpu', '1')), hostCpu = 1, startK = 1;
   const roomK = () => host ? netCpuSel : hostCpu;
+  // Задержка ввода в сети: 0 — Авто (подбирается по пингу), 1..8 — вручную в кадрах (20..160 мс); выбирает хост.
+  const delayOk = v => { v = Math.round(+v); return (isFinite(v) && v >= 0 && v <= 8) ? v : 0; };
+  let netDelaySel = delayOk(lsGet('zx.netdelay', '0')), hostDelaySel = 0, startDelaySel = 0;
+  const roomDelaySel = useStart => delayOk(useStart ? startDelaySel : (host ? netDelaySel : hostDelaySel));
+  const delayLabel = v => v ? (v + ' кадр. · ' + (v * 20) + ' мс') : ('Авто' + (ping ? ' (' + autoDelay() + ' кадр.)' : ''));
+  let startT = 0, starting = false, lastStallFrame = -1;
   // Темп Plus-игры в сети (−30…+30%): выбирает хост в комнате до старта, гость получает его в LOBBY и START (в игре менять нельзя).
   const plusTempoOk = v => { v = Math.round(+v); return isFinite(v) ? Math.max(-30, Math.min(30, v)) : 0; };
   const plusTempoSpeed = v => 1 + plusTempoOk(v) / 100;
@@ -457,8 +463,9 @@
       netInfSel = false; hostInf = false; startInf = false;
       hostNoMusic = false; startNoMusic = false;
       netNoMusic = !!(host && hasNoMusic(pick) && lsGet('zx.plusNoMusic.' + pick.plus, '0') === '1');
-      if (!host) { hostCpu = 1; hostPlusTempo = 0; }
+      if (!host) { hostCpu = 1; hostPlusTempo = 0; hostDelaySel = 0; }
       else if (pick && pick.plus) netPlusTempo = plusTempoOk(lsGet('zx.plusTempo.' + pick.plus, '0'));
+      startDelaySel = 0;
       if (!host) myDev = DEVS[0];        // уточним, когда узнаем выбор хозяина
       peer = { nick: '', dev: 'sinclair1', ready: false, here: false };
       if (!host) { const r = cur.myRoom(); const g = r.getCustomProperty('g'); if (g) pick = gameById(g); }
@@ -514,10 +521,13 @@
   const rtcBusy = () => netMode === 'rtc' && !!link && (link.st === 'open' || link.st === 'connecting');
   const direct = () => !!(link && link.ok);
   const sendLobby = () => send(EV.LOBBY, host
-    ? { n: nick, d: myDev, r: myReady, k: netCpuSel, pt: pick && pick.plus ? netPlusTempo : undefined, inf: hasInf(pick) ? (netInfSel ? 1 : 0) : undefined, nm: hasNoMusic(pick) ? (netNoMusic ? 1 : 0) : undefined, ...(P3() ? { a: myActorNr(), ro: roster.map(x => ({ u: x.u, n: x.n })), np: rosterNp(), pl: started ? slotU : undefined } : {}) }
+    ? { n: nick, d: myDev, r: myReady, k: netCpuSel, dl: netDelaySel, pt: pick && pick.plus ? netPlusTempo : undefined, inf: hasInf(pick) ? (netInfSel ? 1 : 0) : undefined, nm: hasNoMusic(pick) ? (netNoMusic ? 1 : 0) : undefined, ...(P3() ? { a: myActorNr(), ro: roster.map(x => ({ u: x.u, n: x.n })), np: rosterNp(), pl: started ? slotU : undefined } : {}) }
     : { n: nick, d: myDev, r: myReady, u: uid, a: myActorNr() });
-  // чем хуже связь, тем больше кадров задержки: один кадр Спектрума — 20 мс
-  const autoDelay = () => Math.max(2, Math.min(8, Math.round((ping / 2) / 20) + 2));
+  // чем хуже связь, тем больше кадров задержки: один кадр Спектрума — 20 мс (минимум 2 кадра = 40 мс при низком пинге)
+  const autoDelay = () => {
+    const pm = pingMed() || ping;
+    return Math.max(2, Math.min(8, Math.floor((pm / 2 + 12) / 20) + 1));
+  };
   function pingNow() { pingAt = performance.now(); send(EV.PING, { t: pingAt }); }
   function onEosP2pErr(m) {
     const why = (m && m.msg) || 'ошибка Epic P2P';
@@ -581,7 +591,7 @@
         if (netMode !== 'rtc' || p2p || rtcFallbackEos || P3()) pingNow();
       }
       if (ping > 0) {
-        const d = autoDelay(); if (d !== delay) { delay = d; }
+        const d = roomDelaySel(false) || autoDelay(); if (d !== delay) { delay = d; }
         if (st === 'ready') hudIdle();
         else if (tickN % 3 === 0) render();
       }
@@ -717,6 +727,7 @@
     eosP2pErr = ''; peerJoinAt = 0; peerEverReady = false; connTimeoutShown = false;
     if (netMode === 'rtc') { rtcSig = 'auto'; photonFailed = false; }
     st = 'pick'; host = false; myReady = false; hostCpu = 1; startK = 1; hostPlusTempo = 0; startPlusTempo = 0;
+    hostDelaySel = 0; startDelaySel = 0; clearTimeout(startT); startT = 0; starting = false; lastStallFrame = -1;
     netInfSel = false; hostInf = false; startInf = false;
     netNoMusic = false; hostNoMusic = false; startNoMusic = false;
     roster = []; hostA = 0; lobbyNp = 2; np = 2; mySlot = 0; slotU = []; slotA = []; tin = {}; goneAt = {}; rxMax = {}; rstVotes = null;
@@ -830,15 +841,27 @@
   }
   function sendStart() {
     waitStart = false;
+    clearTimeout(startT); startT = 0;
     gen++; startK = netCpuSel; startPlusTempo = pick && pick.plus ? plusTempoOk(netPlusTempo) : 0;
+    startDelaySel = netDelaySel;
+    delay = startDelaySel || autoDelay();
     startInf = !!(hasInf(pick) && netInfSel);
     startNoMusic = !!(hasNoMusic(pick) && netNoMusic);
     if (P3()) {                                          // места: хост и гости по порядку входа; двое — с компьютером, трое — без
       np = rosterNp(); slotU = [uid, ...roster.slice(0, 2).map(x => x.u)]; slotA = [myActorNr(), ...roster.slice(0, 2).map(x => x.a)]; mySlot = 0;
       const P = prof3(); devA = P.a; devB = P.b; devC = P.c || 'kempston';
-      send(EV.START, { a: devA, b: devB, c: devC, d: delay, g: pick.id, n: gen, k: startK, inf: startInf ? 1 : 0, np, pl: slotU, ac: slotA });
-    } else send(EV.START, { a: devA, b: devB, d: delay, g: pick.id, n: gen, k: startK, inf: startInf ? 1 : 0, pt: pick && pick.plus ? startPlusTempo : undefined, nm: hasNoMusic(pick) ? (startNoMusic ? 1 : 0) : undefined });
-    begin();
+      send(EV.START, { a: devA, b: devB, c: devC, d: delay, dl: startDelaySel, g: pick.id, n: gen, k: startK, inf: startInf ? 1 : 0, np, pl: slotU, ac: slotA });
+    } else send(EV.START, { a: devA, b: devB, d: delay, dl: startDelaySel, g: pick.id, n: gen, k: startK, inf: startInf ? 1 : 0, pt: pick && pick.plus ? startPlusTempo : undefined, nm: hasNoMusic(pick) ? (startNoMusic ? 1 : 0) : undefined });
+    // Выравниваем фазу старта: хост запускает кадр 0 через полпинга, чтобы обе машины шли вровень и хост не убегал вперёд
+    const half = Math.min(120, Math.round((pingMed() || ping) / 2));
+    if (half >= 8) {
+      const curGen = gen;
+      starting = true;
+      startT = setTimeout(() => { startT = 0; if (starting && curGen === gen && inRoom()) begin(); else starting = false; }, half);
+    } else {
+      starting = false;
+      begin();
+    }
   }
 
   // ---------- карточка на экране: связь потеряна / второй пропал / перезаход ----------
@@ -1093,6 +1116,14 @@
         const k = cpuOk(d.k);
         if (k !== hostCpu) { if (peer.here) chatSys('Хост поставил частоту ' + cpuLabel(k)); hostCpu = k; if (!started) api().netCpu(k); }
       }
+      if (!host && d.dl !== undefined) {              // задержку ввода (авто или вручную) выбирает хост
+        const dl = delayOk(d.dl);
+        if (dl !== hostDelaySel) {
+          hostDelaySel = dl;
+          delay = dl || autoDelay();
+          if (peer.here) chatSys('Хост поставил задержку ввода: ' + (dl ? (dl + ' кадр. (' + (dl * 20) + ' мс)') : 'Авто'));
+        }
+      }
       if (!host && pick && pick.plus && d.pt !== undefined) {
         const v = plusTempoOk(d.pt);
         if (v !== hostPlusTempo) {
@@ -1126,7 +1157,10 @@
       render();
     }
     else if (c === EV.START) {
-      const re = started; devA = d.a; devB = d.b; delay = d.d; pick = gameById(d.g) || pick; gen = d.n | 0; startK = cpuOk(d.k); hostCpu = startK;
+      const re = started; devA = d.a; devB = d.b;
+      startDelaySel = delayOk(d.dl); hostDelaySel = startDelaySel;
+      delay = startDelaySel || (d.d | 0) || autoDelay();
+      pick = gameById(d.g) || pick; gen = d.n | 0; startK = cpuOk(d.k); hostCpu = startK;
       startInf = !!(d.inf && hasInf(pick)); hostInf = startInf;
       startNoMusic = !!(d.nm && hasNoMusic(pick)); hostNoMusic = startNoMusic;
       if (pick && pick.plus) { startPlusTempo = plusTempoOk(d.pt); hostPlusTempo = startPlusTempo; }
@@ -1174,8 +1208,11 @@
     }
     else if (c === EV.IN) {
       // n — номер запуска игры: нажатия прошлой игры (опоздавшие по быстрому каналу) не должны попасть в новую,
-      // а нажатия, обогнавшие START, ждут его.
-      if (d.n !== undefined && (d.n | 0) !== gen) { if ((d.n | 0) > gen && early.length < 64) early.push(d); return; }
+      // а нажатия, обогнавшие START (или пришедшие за полпинга до старта хоста), ждут begin().
+      if (starting || (d.n !== undefined && (d.n | 0) !== gen)) {
+        if ((starting ? (d.n | 0) >= gen : (d.n | 0) > gen) && early.length < 64) early.push(d);
+        return;
+      }
       if (G3()) { in3(d); return; }
       for (const it of d.v) if (theirs[it[0]] === undefined) theirs[it[0]] = it[1];
     }
@@ -1658,6 +1695,7 @@
     for (const u of before) if (!roster.some(x => x.u === u) && u !== uid) chatSys('Игрок вышел из комнаты');
     lobbyNp = d.np === 3 ? 3 : 2;
     if (d.k !== undefined) { const k = cpuOk(d.k); if (k !== hostCpu) { if (peer.here) chatSys('Хост поставил частоту ' + cpuLabel(k)); hostCpu = k; if (!started) api().netCpu(k); } }
+    if (d.dl !== undefined) { const dl = delayOk(d.dl); if (dl !== hostDelaySel) { hostDelaySel = dl; delay = dl || autoDelay(); if (peer.here) chatSys('Хост поставил задержку ввода: ' + (dl ? (dl + ' кадр. (' + (dl * 20) + ' мс)') : 'Авто')); } }
     peer = { nick: d.n, dev: d.d, ready: !!d.r, here: true };
     clearTimeout(joinT);
     if (!wasHere) pingNow();
@@ -1760,9 +1798,9 @@
     api().toast(host ? 'Игра окончена — нажмите «НАЧАТЬ»' : 'Игра окончена — хост начнёт заново');
   }
   function go() {
-    if (!host || st !== 'ready') return;
+    if (!host || st !== 'ready' || starting) return;
     if (!(peer.here || others() > 0)) { api().toast('Ждём второго игрока'); return; }
-    delay = Math.max(4, autoDelay());
+    delay = netDelaySel || autoDelay();
     const d = devsOf(pick.id); devA = d.a; devB = d.b;
     sendStart();
   }
@@ -1837,6 +1875,7 @@
     toPick(reason ? ('Не удалось войти в комнату: ' + reason) : 'Игра не найдена — комната уже закрыта.');
   }
   function begin() {
+    clearTimeout(startT); startT = 0; starting = false; lastStallFrame = -1;
     const again = started;
     pauseAt = -1; pausedBy = -1; rstAsk = null; screenChat(false); api().hold(false);
     clearTimeout(joinT); showGo(false);
@@ -1859,12 +1898,13 @@
     }
     nextIn = delay; syncing = false; waitSince = 0; peerHash = {}; stalls = 0; stallWin = 0; tuneAt = 0;
     perfAt = 0; perfN = 0; perfT = 0; stallStart = 0; stallLogged = false;
-    ping = 0; pingAt = 0; pings = []; peerAway = 0; needAt = 0; peerGoneAt = 0; peerBye = false; mode = ''; waitStart = false; peerOff = false;
+    pingAt = 0; peerAway = 0; needAt = 0; peerGoneAt = 0; peerBye = false; mode = ''; waitStart = false; peerOff = false;
     if (!(reconn && direct())) { reconn = 0; clearTimeout(reconnTry); }   // сервер ещё переподключается, а прямой канал жив — пусть дальше
     clearTimeout(redoT);
     started = true; st = 'play'; askExit = false; hideAsk(); close(); render(); showHud(true); showDrop(); netStatus(); api().ctlRefresh();
   }
-  function stopGame() { if (pauseAt >= 0) { try { api().hold(false); } catch (e) { } }   // вышли с паузы — снять затемнение паузы
+  function stopGame() { clearTimeout(startT); startT = 0; starting = false; lastStallFrame = -1;
+    if (pauseAt >= 0) { try { api().hold(false); } catch (e) { } }   // вышли с паузы — снять затемнение паузы
     pauseAt = -1; pausedBy = -1; rstAsk = null; screenChat(false); showHud(false); showGo(false); if (rst) rst.classList.remove('show'); if (dropBox) dropBox.classList.remove('show'); if (started) { started = false; try { api().release(); api().status(''); } catch (e) { } } }
 
   // ---------- значок в правом верхнем углу: пинг и выход ----------
@@ -1951,7 +1991,7 @@
     }
     const pm = pingMed();
     hud.dataset.q = mode === 'down' ? 'bad' : trouble ? 'mid' : pingQuality(pm);
-    hud.title = K[2] + '\n' + pathLong().replace(/^Связь: /, '') + '\n' + (host ? 'Игрок 1' : 'Игрок 2') + ' · задержка ввода ' + delay + ' кадр.';
+    hud.title = K[2] + '\n' + pathLong().replace(/^Связь: /, '') + '\n' + (host ? 'Игрок 1' : 'Игрок 2') + ' · задержка ввода ' + delay + ' кадр. (' + (startDelaySel ? 'вручную' : 'авто') + ')';
     updHeadPing();
   }
 
@@ -2048,7 +2088,13 @@
     const onPause = () => pauseAt >= 0 && frame >= pauseAt;
     while (acc >= fms && n < 4) {
       if (onPause()) { acc = 0; break; }                 // дошли до кадра паузы — стоим
-      if (G3() ? missing3(frame) >= 0 : theirs[frame] === undefined) { waited = true; stalls++; stallWin++; break; }
+      if (G3() ? missing3(frame) >= 0 : theirs[frame] === undefined) {
+        waited = true; stalls++;
+        if (lastStallFrame !== frame) { lastStallFrame = frame; stallWin++; }
+        // Не копим лишний запас времени в acc во время ожидания — иначе после прихода пакета снова убежим вперёд
+        if (acc > fms) acc = fms;
+        break;
+      }
       acc -= fms;
       const P = G3() ? prof3() : devsOf(pick.id);
       const inputFor = (inp, slot) => gameInput(inp, P.alt?.[slot], P.rawKeys, P.extraKeys?.[slot]);
@@ -2104,16 +2150,20 @@
       else if (!stallLogged && t - stallStart > 3000) { stallLogged = true; NLOG('больше 3 с нет нажатий второго игрока, игра стоит', true); }
     }
 
-    // Задержка подстраивается на ходу и у каждого своя: она говорит лишь о том,
-    // насколько вперёд я записываю свои нажатия. Чем раньше — тем легче второму.
+    // Задержка ввода: если хост выбрал вручную — держим строго её; в режиме Авто мягко держимся около autoDelay()
+    // (без разгона на 144 Гц и без «накрутки» хосту до 12 кадров за ожидание чужой фазы).
     const now = performance.now();
     if (pauseAt >= 0) tuneAt = now;                       // на паузе задержку не трогаем
-    if (!tuneAt) tuneAt = now;
+    if (startDelaySel > 0) {
+      delay = startDelaySel;
+      stallWin = 0;
+    } else if (!tuneAt) tuneAt = now;
     else if (now - tuneAt > 1000) {
       tuneAt = now;
       const want = autoDelay();
-      if (stallWin > 3 && delay < 12) delay++;
-      else if (!stallWin && delay > Math.max(3, want)) delay--;
+      if (stallWin >= 6 && delay < Math.min(8, want + 2)) delay++;
+      else if (stallWin <= 1 && delay > want) delay--;
+      else if (!stallWin && delay < want) delay++;
       stallWin = 0;
     }
 
@@ -2558,7 +2608,7 @@
         + (pick && pick.plus ? ' · темп ' + plusTempoPct(roomPlusTempo(true)) : '')
         + (roomInf(true) ? ' · бесконечные жизни' : '')
         + (roomNoMusic(true) ? ' · без музыки' : '')
-        + ' · пинг ' + (ping ? ping + ' мс' : '…') + ' · задержка ' + delay + ' кадр.'));
+        + ' · пинг ' + (ping ? ping + ' мс' : '…') + ' · задержка ' + delay + ' кадр. (' + (startDelaySel ? 'вручную' : 'авто') + ')'));
       r0.appendChild(im); r0.appendChild(info); body.appendChild(r0);
       const acts = el('div', 'netActs');
       const bb = el('button', 'netPlay on'); bb.textContent = 'ВЕРНУТЬСЯ В ИГРУ'; bb.onclick = close;
@@ -2635,6 +2685,23 @@
           sl.onchange = () => { netCpuSel = cpuOk(sl.value / 20); lsSet('zx.netcpu', String(netCpuSel)); api().netCpu(netCpuSel); sendLobby(); };
           cb.appendChild(sl); cb.appendChild(val);
         }
+        // Задержка ввода: по умолчанию Авто (0), можно задать вручную 1..8 кадров (20..160 мс)
+        cb.appendChild(el('div', 'netCpuLab netCpuSep', 'Задержка ввода'));
+        const dVal = el('div', 'netCpuVal', delayLabel(netDelaySel));
+        const dSl = el('input', 'netCpuSl'); dSl.type = 'range'; dSl.min = 0; dSl.max = 8; dSl.step = 1; dSl.value = netDelaySel;
+        dSl.title = '0 — Авто (подбирается по пингу). 1–8 кадров (20–160 мс) — вручную для обоих игроков. Двойной щелчок — Авто.';
+        dSl.addEventListener('pointerdown', () => { cpuDrag = true; });
+        const dDone = () => { cpuDrag = false; if (renderLater) { renderLater = false; render(); } };
+        dSl.addEventListener('pointerup', dDone); dSl.addEventListener('pointercancel', dDone); dSl.addEventListener('blur', dDone);
+        const commitDelay = v => {
+          netDelaySel = delayOk(v); dSl.value = netDelaySel; dVal.textContent = delayLabel(netDelaySel);
+          delay = netDelaySel || autoDelay();
+          lsSet('zx.netdelay', String(netDelaySel)); sendLobby();
+        };
+        dSl.oninput = () => { netDelaySel = delayOk(dSl.value); dVal.textContent = delayLabel(netDelaySel); };
+        dSl.onchange = () => commitDelay(dSl.value);
+        dSl.ondblclick = () => commitDelay(0);
+        cb.appendChild(dSl); cb.appendChild(dVal);
         if (hasInf(pick)) {
           const il = el('label', 'netInfChk');
           il.title = 'Бесконечные жизни для обоих игроков. Включается до старта.';
@@ -2681,6 +2748,8 @@
           cb.appendChild(el('div', 'netCpuLab', 'Частота ЦП (выбирает хост)'));
           cb.appendChild(el('div', 'netCpuVal', cpuLabel(hostCpu)));
         }
+        cb.appendChild(el('div', 'netCpuLab netCpuSep', 'Задержка ввода (выбирает хост)'));
+        cb.appendChild(el('div', 'netCpuVal', delayLabel(hostDelaySel)));
         if (hasInf(pick)) {
           cb.appendChild(el('div', 'netInfState' + (hostInf ? ' on' : ''), hostInf ? 'Бесконечные жизни: вкл' : 'Бесконечные жизни: выкл'));
         }
@@ -2693,9 +2762,10 @@
       }
 
       // кнопки «Выйти» нет: выход — крестиком или Esc, с вопросом «Выйти в меню с играми?»
+      const curDl = roomDelaySel(false);
       body.appendChild(el('div', 'note', there
-        ? 'Пинг: ' + (ping ? ping + ' мс' : 'меряю…') + ' · задержка ввода подбирается сама: ' + delay + ' кадра'
-        : 'Задержка ввода подберётся сама, когда второй игрок подключится.'));
+        ? 'Пинг: ' + (ping ? ping + ' мс' : 'меряю…') + ' · задержка ввода: ' + (curDl ? (curDl + ' кадр. · ' + (curDl * 20) + ' мс (вручную)') : (autoDelay() + ' кадр. · ' + (autoDelay() * 20) + ' мс (авто)'))
+        : (curDl ? ('Задержка ввода задана вручную: ' + curDl + ' кадр. (' + (curDl * 20) + ' мс).') : 'Задержка ввода подберётся сама (Авто), когда второй игрок подключится.')));
       const pn = el('div', 'note netPath'); pn.id = 'netPath'; pn.textContent = pathLong(); body.appendChild(pn);
       if (netMode === 'ip' && host && ipInfo && ipInfo.running) {
         const a = el('div', 'note'); a.textContent = 'Адрес для друга: ' + ipShare(); body.appendChild(a);
