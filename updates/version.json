@@ -1,12 +1,12 @@
 {
-  "version": "1.12",
+  "version": "1.13",
   "min_exe": "1.01",
-  "bundle_url": "https://raw.githubusercontent.com/lkghost7/SpectraLumenZX/v1.12/updates/bundle.json.gz",
+  "bundle_url": "https://raw.githubusercontent.com/lkghost7/SpectraLumenZX/v1.13/updates/bundle.json.gz",
   "bundle_fallback_url": "https://raw.githubusercontent.com/lkghost7/SpectraLumenZX/main/updates/bundle.json.gz",
-  "sha256": "c605d68f39481fc924d13e55f6965bc1b36c85a46bfab8d264720da2fa57c3be",
-  "size": 440998,
-  "notes": "Исправлен лишний инпут-лаг у хоста (выравнивание фазы старта на полпинга, честный подсчёт пропусков кадра вместо 144 Гц и мягкая симметричная автоподстройка от 2 кадров) + ползунок «Задержка ввода» (Авто / 1–8 кадров вручную) в комнате у хоста",
+  "sha256": "9e59e1ae3e0109bff55d4101c89eab83d07c57435b2306ed9b2ae99d85e258c4",
+  "size": 440999,
+  "notes": "Автозадержка ввода теперь опускается до 1 кадра (20 мс) при пинге до 23 мс",
   "feedback_url": "https://slzx-feedback.lkghost7.workers.dev",
   "exe_url": "https://github.com/lkghost7/SpectraLumenZX/releases/latest/download/SpectraLumenZX.exe",
-  "updated_at": "2026-12-09T20:29:57Z"
+  "updated_at": "2026-12-09T20:38:33Z"
 }

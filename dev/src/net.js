@@ -523,10 +523,11 @@
   const sendLobby = () => send(EV.LOBBY, host
     ? { n: nick, d: myDev, r: myReady, k: netCpuSel, dl: netDelaySel, pt: pick && pick.plus ? netPlusTempo : undefined, inf: hasInf(pick) ? (netInfSel ? 1 : 0) : undefined, nm: hasNoMusic(pick) ? (netNoMusic ? 1 : 0) : undefined, ...(P3() ? { a: myActorNr(), ro: roster.map(x => ({ u: x.u, n: x.n })), np: rosterNp(), pl: started ? slotU : undefined } : {}) }
     : { n: nick, d: myDev, r: myReady, u: uid, a: myActorNr() });
-  // чем хуже связь, тем больше кадров задержки: один кадр Спектрума — 20 мс (минимум 2 кадра = 40 мс при низком пинге)
+  // чем хуже связь, тем больше кадров задержки: один кадр Спектрума — 20 мс (1 кадр = 20 мс при пинге ≤ 23 мс)
   const autoDelay = () => {
     const pm = pingMed() || ping;
-    return Math.max(2, Math.min(8, Math.floor((pm / 2 + 12) / 20) + 1));
+    if (!pm) return 2;
+    return Math.max(1, Math.min(8, Math.floor((pm / 2 + 8) / 20) + 1));
   };
   function pingNow() { pingAt = performance.now(); send(EV.PING, { t: pingAt }); }
   function onEosP2pErr(m) {
