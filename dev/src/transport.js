@@ -23,12 +23,14 @@ class ZXRtc {
   get ok() { return this.st === 'open' && performance.now() - this.lastRx < 3500; }
   _emit() { try { this.o.onState && this.o.onState(this); } catch (e) { } }
   _mk(sid) {
+    const keepPend = this.pend && this.pend.s === sid ? this.pend : { s: sid, c: [] };
     this.close(true);
     this.sid = sid; this.st = 'connecting'; this.why = ''; this.kind = ''; this.rtt = 0;
     // для разбора неудач: какие адреса нашёл я (lc) и какие прислал второй (rc), состояние проверок ICE
     this.lc = { host: 0, srflx: 0, prflx: 0, relay: 0 }; this.rc = { host: 0, srflx: 0, prflx: 0, relay: 0 };
     this.gath = false; this.ice = 'new'; this.t0 = performance.now(); this.wasOpen = false;
-    if (this.pend.s !== sid) this.pend = { s: sid, c: [] };
+    this.pend = keepPend;
+    for (const x of keepPend.c) { const t = ZXRtc.ctype(x && x.candidate); if (t in this.rc) this.rc[t]++; }
     const pc = this.pc = new RTCPeerConnection({ iceServers: this.o.ice || ZX_ICE });
     // Два канала с заранее оговорёнными номерами — второму не нужно ждать события ondatachannel.
     // r — надёжный и по порядку (старт, подпись, состояние), f — быстрый: без повторов и без очереди (нажатия, пинг).
@@ -91,6 +93,7 @@ class ZXRtc {
         if (!this.pc || m.s !== this.sid || this.pc.signalingState !== 'have-local-offer') return;
         const pc = this.pc;
         await pc.setRemoteDescription({ type: 'answer', sdp: m.a });
+        if (this.pc !== pc) return;
         await this._flush(pc);
       } else if (m.c) {
         if (m.s === this.sid && this.rc) { const t = ZXRtc.ctype(m.c.candidate); if (t in this.rc) this.rc[t]++; }
@@ -154,7 +157,7 @@ class ZXRtc {
   close(quiet) {
     clearTimeout(this.to); clearInterval(this.hb);
     const pc = this.pc, r = this.r, f = this.f;
-    this.pc = null; this.r = null; this.f = null;
+    this.pc = null; this.r = null; this.f = null; this.sid = '';
     this.pend = { s: '', c: [] };
     if (r) { try { r.onopen = r.onclose = r.onmessage = null; r.close(); } catch (e) { } }
     if (f) { try { f.onopen = f.onclose = f.onmessage = null; f.close(); } catch (e) { } }
@@ -211,9 +214,16 @@ class ZXWsClient {
   isConnectedToMaster() { return this.st === ZX_WS_STATE.JoinedLobby || this.st === ZX_WS_STATE.ConnectedToMaster || this.st === ZX_WS_STATE.Joined; }
   isJoinedToRoom() { return this.st === ZX_WS_STATE.Joined; }
   connectToRegionMaster() { this._open(null); return true; }
-  _tx(m) { const ws = this.ws; if (!ws || ws.readyState !== 1) return false; ws.send(JSON.stringify(m)); return true; }
+  _tx(m) {
+    const ws = this.ws; if (!ws || ws.readyState !== 1) return false;
+    try { ws.send(JSON.stringify(m)); return true; } catch (e) { return false; }
+  }
   _open(after) {
     const S = ZX_WS_STATE;
+    if (this.ws) {
+      const old = this.ws; this.ws = null; clearInterval(this.hb);
+      try { old.onopen = old.onmessage = old.onclose = old.onerror = null; old.close(); } catch (e) { }
+    }
     this._set(S.ConnectingToMasterserver);
     let ws;
     try { ws = new WebSocket(this.url); } catch (e) { this.ws = null; this._fail(null, 'неверный адрес'); return; }
@@ -224,16 +234,22 @@ class ZXWsClient {
       this.lastRx = performance.now();
       this._tx({ op: 'hello', uid: this.uid, nick: this.nick, v: 1 });
       clearInterval(this.hb);
+      let lastTick = performance.now(), graceUntil = 0;
       this.hb = setInterval(() => {         // сервер и клиент раз в 2 с говорят «я тут»; 8 с тишины — связь пропала
         if (this.ws !== ws) return;
+        const now = performance.now(), dt = now - lastTick;
+        lastTick = now;
         this._tx({ op: 'hb' });
-        if (performance.now() - this.lastRx > 8000) { try { ws.close(); } catch (e) { } this._fail(ws, 'сервер молчит'); }
+        if (dt > 6000) { graceUntil = now + 1900; return; }   // после сна ОС/вкладки даём 1 интервал на ответ hb
+        if (now < graceUntil) return;
+        if (now - this.lastRx > 8000) { try { ws.close(); } catch (e) { } this._fail(ws, 'сервер молчит'); }
       }, 2000);
     };
     ws.onmessage = e => {
       if (this.ws !== ws) return;
       this.lastRx = performance.now();
       let m; try { m = JSON.parse(e.data); } catch (x) { return; }
+      if (!m || typeof m !== 'object') return;
       this._rx(m, after);
     };
     ws.onclose = () => { clearTimeout(to); if (this.ws === ws) this._fail(ws, 'соединение закрыто'); };

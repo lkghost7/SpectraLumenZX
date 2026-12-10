@@ -5,7 +5,7 @@
   python dev/publish.py 0.69 "Описание изменений" --exe      (пересоберёт и зальёт SpectraLumenZX.exe в Release)
   python dev/publish.py 0.69 "Описание изменений" --no-push
 """
-import pathlib, shutil, subprocess, sys
+import hashlib, json, pathlib, shutil, subprocess, sys
 
 DEV = pathlib.Path(__file__).resolve().parent
 ROOT = DEV.parent
@@ -54,6 +54,16 @@ def main():
     if '--exe' in flags:
         print(f'=== Сборка SpectraLumenZX.exe v{ver} ===')
         run([sys.executable, str(DEV / 'build_exe.py'), '1'])
+
+    exe = ROOT / 'SpectraLumenZX.exe'
+    if ('--exe' in flags or '--upload-exe' in flags) and exe.is_file():
+        exe_sha = hashlib.sha256(exe.read_bytes()).hexdigest()
+        vf = ROOT / 'updates' / 'version.json'
+        if vf.is_file():
+            m = json.loads(vf.read_text(encoding='utf-8'))
+            m['exe_sha256'] = exe_sha
+            vf.write_text(json.dumps(m, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
+            print(f'exe_sha256 записан в updates/version.json: {exe_sha[:12]}')
 
     if '--no-push' in flags:
         print('Собрано локально (--no-push).')

@@ -29,7 +29,7 @@
   if (lsGet('zx.netmode_def', '') !== 'rtc1') { lsSet('zx.netmode_def', 'rtc1'); lsSet('zx.netmode', 'rtc'); }
   let netMode = lsGet('zx.netmode', 'rtc'); if (!MODES.some(m => m.k === netMode && !m.off)) netMode = 'rtc';
   let ipRole = '', ipAddr = lsGet('zx.netip', ''), ipInfo = null, ipPoll = 0, modeMenu = null;
-  let eosPort = 0, eosProm = null, eosErr = '', eosInfo = null, eosFailed = false, photonFailed = false;
+  let eosPort = 0, eosProm = null, eosErr = '', eosInfo = null, eosFailed = false, photonFailed = false, eosWsFails = 0, eosWaitSeq = 0;
   let peekC = null, peekKind = '', peekRooms = [];
   let rtcSig = 'auto';             // 'auto' (Photon по умолчанию) | 'photon' | 'eos' (вход в старые R-комнаты Epic или при переполнении Photon)
   const PHOTON_MAX = 18;           // из 20 CCU Photon: 18 под комнаты Photon (9×2), 2 в резерве для знакомства WebRTC
@@ -37,7 +37,7 @@
   const pyNet = () => window.pywebview && window.pywebview.api && window.pywebview.api.net;
   let link = null, closingLinks = [], rtcTries = 0, rtcNext = 0, rtcNote = '', peerOff = false, early = [];
   // p2p — прямой канал открылся и от сигнального сервера мы отключились: дальше всё только напрямую, запасного пути нет
-  let p2p = false, p2pViaEos = false, p2pLostAt = 0, p2pDropT = 0, p2pDropC = null, roomAt = 0, rtcFallbackEos = false;
+  let p2p = false, p2pViaEos = false, p2pLostAt = 0, p2pDropT = 0, p2pDropC = null, rtcGiveUpT = 0, roomAt = 0, rtcFallbackEos = false;
   let connSeq = 0, eosP2pErr = '', peerJoinAt = 0, peerEverReady = false, netAlert = '', connTimeoutShown = false;
   const RTC_TRIES = 2, RTC_WAIT = 25000;     // две попытки по 8 с; гость ждёт не дольше 25 с
   const OP_JOIN = 226, OP_CREATE = 227;
@@ -160,6 +160,7 @@
   // Эти шесть раньше не были объявлены: весь скрипт идёт в строгом режиме ("use strict" из app.js),
   // поэтому begin() падал на первом же присваивании — окно оставалось сверху, игра по сети не шла.
   let nextIn = 0, syncing = false, waitSince = 0, peerHash = {}, stallWin = 0, tuneAt = 0;
+  let syncSeq = 0, syncT = 0, syncTries = 0, syncLastSentGen = -1, syncLastSentFrame = -1, syncLastSentAt = 0, syncTargetDelay = 0, syncAcks = null;
   // для журнала: сколько кадров игры и сколько отрисовок окна за последние 10 с, и сколько уже ждём второго
   let perfAt = 0, perfN = 0, perfT = 0, perfLogAt = -1e9, stallStart = 0, stallLogged = false;
   // Пауза в сети: pauseAt — кадр, на котором обе машины встанут (свои нажатия дальше него не пишем,
@@ -345,9 +346,9 @@
       if (lbc) dropClient(true);
       if (!eosPort) {
         if (!quiet) say(netMode === 'rtc' && !P3() ? 'Знакомлю WebRTC через Epic…' : 'Подключаюсь к Epic Online Services…');
-        const wasPending = !!eosProm;
-        if (!wasPending || !quiet) eosEnsure().then(p => {
-          if (mySeq !== connSeq || !useEosClient()) return;
+        const myWaitSeq = ++eosWaitSeq;
+        eosEnsure().then(p => {
+          if (mySeq !== connSeq || myWaitSeq !== eosWaitSeq || !useEosClient()) return;
           if (p) connect(connectThen, connectQuiet);
           else if (netMode === 'rtc' && rtcSig === 'eos' && !p2p && !started && window.Photon) {
             eosFailed = true; rtcSig = 'photon';
@@ -382,7 +383,7 @@
     const clearPhTo = () => { if (phTo) { clearTimeout(phTo); phTo = 0; } };
     const fallbackRtc = why => {
       clearPhTo();
-      if (lbc !== cur || netMode !== 'rtc' || p2p || started) return false;
+      if (lbc !== cur || netMode !== 'rtc' || p2p || started || P3() || (st !== 'wait' && st !== 'pick')) return false;
       // Второй контур для WebRTC: если Photon недоступен, завис или переполнен — знакомимся через Epic
       if (!isEosConn && rtcSig === 'auto' && !eosFailed && pyNet()) {
         photonFailed = true; rtcSig = 'eos';
@@ -415,9 +416,15 @@
       }
     };
     const S = ST();
-    let done = false;
+    let done = false, eosFailCounted = false;
+    const noteEosWsFail = () => {
+      if (!isEosConn || done || eosFailCounted) return;
+      eosFailCounted = true;
+      if (++eosWsFails >= 2) { eosPort = 0; eosWsFails = 0; }
+    };
     cur.onError = (c, m) => {
       if (lbc !== cur) return;
+      noteEosWsFail();
       lastErr = (m || '') + ' [' + c + ']';
       if (fallbackRtc('err ' + c)) return;
       if (st === 'pick') { updRooms(); return; }
@@ -431,8 +438,9 @@
       if (lbc !== cur) return;
       J(isEosConn ? 'eos' : 'photon', s, 'st=' + st, 'started=' + started);
       setTimeout(netStatus, 0);
-      if ((s === S.JoinedLobby || s === S.ConnectedToMaster) && !done) { done = true; clearPhTo(); if (!isEosConn) photonFailed = false; then(); }
+      if ((s === S.JoinedLobby || s === S.ConnectedToMaster) && !done) { done = true; clearPhTo(); if (isEosConn) eosWsFails = 0; else photonFailed = false; then(); }
       if (s === S.Error) {
+        noteEosWsFail();
         if (fallbackRtc('error')) return;
         if (st !== 'pick') {
           const reason = netMode === 'ip'
@@ -452,6 +460,7 @@
       if (s === S.Disconnected && st !== 'pick') lost(lastErr ? ' (' + lastErr + ')' : '');
     };
     cur.onRoomListUpdate = () => { if (lbc !== cur) return; rooms = cur.availableRooms ? cur.availableRooms() : []; if (st === 'pick') updRooms(); };
+    cur.onRoomList = cur.onRoomListUpdate;
     cur.onJoinRoom = () => {
       if (lbc !== cur) return;
       if (mode === 'redo') { redoJoined(); return; }
@@ -617,6 +626,7 @@
     const wantIp = effMode === 'ip';
     const modeChanged = effMode !== netMode;
     const transportChanged = wasEos !== wantEos || wasIp !== wantIp;
+    peekDrop();
     rtcClose(false); flushClosingLinks(); rtcFallbackEos = false; eosP2pErr = '';
     if (modeChanged || rtcSig !== wantSig || transportChanged) {
       if (wasIp && ipRole === 'host' && !wantIp) ipStopHost(true);
@@ -672,6 +682,7 @@
     clearNetErr();
     const effMode = (targetMode && MODES.some(x => x.k === targetMode && !x.off)) ? targetMode : netMode;
     // Сразу выстраиваем нужный транспорт по тегу комнаты (Photon, Epic или WebRTC) — ещё до ввода пароля
+    peekDrop();
     const sw = switchTransportForRoom(effMode, viaEos);
     if (prot) {
       pendingJoin = { name: name, p: prot, m: effMode, ve: !!viaEos };
@@ -680,7 +691,7 @@
       if (!lbcReady()) connect(() => { }, true);
       return;
     }
-    peekDrop(); connSeq++;
+    connSeq++;
     host = false; code = name; st = 'wait'; render();
     clearTimeout(joinT);
     joinT = setTimeout(() => {
@@ -698,6 +709,16 @@
     if (hash4(v) !== pendingJoin.p) { showNetErr('Пароль не подошёл.'); return; }
     const n = pendingJoin.name, tm = pendingJoin.m || '', ve = pendingJoin.ve; pendingJoin = null; joinRoom(n, null, tm, ve);
   }
+  function cleanLeaveAndDisconnect(c) {
+    if (!c) return;
+    try {
+      if (c.isJoinedToRoom && c.isJoinedToRoom()) {
+        if (c instanceof ZXWsClient) c.leaveRoom();
+        else if (c.gamePeer && c.gamePeer.isConnected && c.gamePeer.isConnected()) c.gamePeer.sendOperation(254, []);
+      }
+    } catch (e) { }
+    try { c.disconnect(); } catch (e) { }
+  }
   function leave(tell) {
     J('leave', tell ? 'bye' : '', st);
     connSeq++; connectThen = null;
@@ -710,24 +731,25 @@
     if (p2pDropT) {
       clearTimeout(p2pDropT); p2pDropT = 0;
       const pc = p2pDropC; p2pDropC = null;
-      if (pc) { try { if (pc.isJoinedToRoom()) pc.leaveRoom(); } catch (e) { } try { pc.disconnect(); } catch (e) { } }
+      cleanLeaveAndDisconnect(pc);
     }
     if (lbc) {
       const c = lbc; lbc = null;
       c.onStateChange = () => { }; c.onActorLeave = () => { }; c.onActorSuspend = () => { }; c.onActorJoin = () => { };
       c.onEvent = () => { }; c.onJoinRoom = () => { }; c.onOperationResponse = () => { }; c.onError = () => { };
-      c.onRoomListUpdate = () => { }; c.onEosInfo = () => { }; c.onP2pErr = () => { };
-      try { if (c.isJoinedToRoom()) c.leaveRoom(); } catch (e) { }      // насовсем, а не «выпал»
-      try { c.disconnect(); } catch (e) { }
+      c.onRoomListUpdate = () => { }; c.onRoomList = () => { }; c.onEosInfo = () => { }; c.onP2pErr = () => { };
+      cleanLeaveAndDisconnect(c);                                        // насовсем, а не «выпал»
     }
     // Гарантированно сбрасываем EOS-лобби и все P2P-сокеты, даже если WS уже был закрыт после goP2P()
     if (wasEos && eosPort > 0 && pyNet()) { try { pyNet()({ w: 'eos_stop' }); } catch (e) { } }
     clearInterval(lobbyPing); lobbyPing = null; askExit = false;
+    clearTimeout(rtcGiveUpT); rtcGiveUpT = 0;
     rtcClose(tell); early = []; peerOff = false; roomAt = 0; rtcFallbackEos = false;
     if (eosInfo) eosInfo.conn = '';
     eosP2pErr = ''; peerJoinAt = 0; peerEverReady = false; connTimeoutShown = false;
     if (netMode === 'rtc') { rtcSig = 'auto'; photonFailed = false; }
     st = 'pick'; host = false; myReady = false; hostCpu = 1; startK = 1; hostPlusTempo = 0; startPlusTempo = 0;
+    cpuDrag = false; renderLater = false;
     hostDelaySel = 0; startDelaySel = 0; clearTimeout(startT); startT = 0; starting = false; lastStallFrame = -1;
     netInfSel = false; hostInf = false; startInf = false;
     netNoMusic = false; hostNoMusic = false; startNoMusic = false;
@@ -741,8 +763,9 @@
   // ---------- переподключение посреди игры ----------
   // Сервер держит наше место TTL мс. Пробуем вернуться каждые 2,5 с, пока не выйдет RECONN_MS.
   // Нажатия, пропавшие за это время, второй пришлёт заново по запросу NEED.
+  let inReconnStep = false;
   function startReconn() {
-    if (!lbc) return;
+    if (!lbc || inReconnStep) return;
     if (!reconn) { reconn = performance.now(); NLOG('связь с сервером пропала, переподключаюсь' + (lastErr ? ' (' + lastErr + ')' : '')); updHud(true, true); netStatus(); setTimeout(showDrop, 1500); }
     clearTimeout(reconnTry);
     reconnTry = setTimeout(reconnStep, 600);
@@ -753,6 +776,7 @@
       if (!started) { reconn = 0; lost(lastErr ? ' (' + lastErr + ')' : ''); return; }
       reconn = 0; mode = 'down'; showDrop(); netStatus(); return;
     }
+    inReconnStep = true;
     try {
       const S = ST(), s = lbc.state();
       if (s === S.Joined) { reconnOk(); return; }
@@ -761,20 +785,31 @@
         if (performance.now() - reconn > TTL - 2000 && direct()) {
           dropClient(); reconn = performance.now() - RECONN_MS;
           connect(() => { try { lbc.myActor().setName(nick); lbc.joinRoom(code); } catch (e) { } }, true);
+          clearTimeout(reconnTry);
           reconnTry = setTimeout(reconnStep, 5000); return;
         }
         lbc.reconnectAndRejoin();
       }
       else if (performance.now() - (lbc.__try || 0) > 6000) { lbc.__try = performance.now(); try { lbc.disconnect(); } catch (e) { } }
-    } catch (e) { }
+    } catch (e) { } finally { inReconnStep = false; }
+    if (!reconn || !lbc) return;
+    clearTimeout(reconnTry);
     reconnTry = setTimeout(reconnStep, 2500);
   }
   function reconnOk() {
     reconn = 0; clearTimeout(reconnTry); lastErr = '';
-    // заново отправляем свои нажатия и просим пропавшие у второго
-    const batch = []; for (let f = Math.max(0, frame - 3); f < nextIn; f++) if (mine[f]) batch.push([f, mine[f]]);
-    if (batch.length) send(EV.IN, { v: batch, n: gen });
-    send(EV.NEED, { f: frame }); needAt = performance.now();
+    if (syncing) {
+      if (host) sendState();
+      else { rxState = null; send(EV.STATE, { ask: 1, n: gen }); armSyncTimeout(); }
+    } else {
+      // заново отправляем свои нажатия и просим пропавшие у второго
+      const batch = []; for (let f = Math.max(0, frame - 3); f < nextIn; f++) if (mine[f]) batch.push([f, mine[f]]);
+      if (batch.length) sendIn(batch);
+      if (G3()) {
+        for (let s = 0; s < np; s++) if (s !== mySlot && (goneAt[s] === undefined || frame < goneAt[s])) send(EV.NEED, { f: frame, s });
+      } else send(EV.NEED, { f: frame });
+      needAt = performance.now();
+    }
     showDrop(); netStatus(); api().toast('Связь восстановлена');
   }
 
@@ -785,13 +820,13 @@
     if (p2pDropT) {
       clearTimeout(p2pDropT); p2pDropT = 0;
       const pc = p2pDropC; p2pDropC = null;
-      if (pc) { try { if (pc.isJoinedToRoom()) pc.leaveRoom(); } catch (e) { } try { pc.disconnect(); } catch (e) { } }
+      cleanLeaveAndDisconnect(pc);
     }
     if (lbc) {
       const c = lbc; lbc = null;
       c.onStateChange = () => { }; c.onActorLeave = () => { }; c.onActorSuspend = () => { }; c.onActorJoin = () => { };
       c.onEvent = () => { }; c.onJoinRoom = () => { }; c.onOperationResponse = () => { }; c.onError = () => { };
-      c.onRoomListUpdate = () => { }; c.onEosInfo = () => { }; c.onP2pErr = () => { };
+      c.onRoomListUpdate = () => { }; c.onRoomList = () => { }; c.onEosInfo = () => { }; c.onP2pErr = () => { };
       try { c.disconnect(); } catch (e) { }      // без Leave: место в комнате остаётся за нами (TTL)
     }
     if (eosInfo) eosInfo.conn = '';
@@ -858,7 +893,7 @@
     if (half >= 8) {
       const curGen = gen;
       starting = true;
-      startT = setTimeout(() => { startT = 0; if (starting && curGen === gen && inRoom()) begin(); else starting = false; }, half);
+      startT = setTimeout(() => { startT = 0; if (starting && curGen === gen && inRoom() && (G3() ? others() > 0 : peer.here)) begin(); else starting = false; }, half);
     } else {
       starting = false;
       begin();
@@ -938,9 +973,10 @@
   function rtcSignal(d) { if (d && (d.o || d.a)) J('sig in', d.o ? 'приглашение' : 'ответ'); if (netMode === 'rtc' && typeof RTCPeerConnection !== 'undefined' && inRoom() && !p2p && !rtcFallbackEos) rtcLink().onSignal(d); }
   // soft — дать последнему сообщению (BYE) уйти: закрытие канала сразу выбрасывает неотправленное
   function rtcClose(soft) {
+    clearTimeout(rtcGiveUpT); rtcGiveUpT = 0;
     if (link) {
       const l = link; link = null;
-      l.o.onMsg = () => { }; l.o.onState = () => { };
+      l.o.onMsg = () => { }; l.o.onState = () => { }; l.o.signal = () => { };
       if (soft && l.st === 'open') {
         closingLinks.push(l);
         setTimeout(() => {
@@ -956,6 +992,7 @@
     if (rtcFallbackEos || p2p || !inRoom()) return;
     rtcClose(false);
     rtcFallbackEos = true;
+    peerJoinAt = performance.now(); connTimeoutShown = false;
     clearTimeout(joinT);
     J('WebRTC не открылся (' + (why || '?') + ') — автоматический переход на Epic');
     chatSys('Напрямую (WebRTC) не получилось — автоматически перешли на Epic');
@@ -982,7 +1019,9 @@
       const why = rtcNote || (link && link.explain()) || 'прямое соединение не открылось за ' + Math.round(RTC_WAIT / 1000) + ' с (возможен строгий NAT, VPN или брандмауэр)';
       if (useEosClient()) { photonSend(EV.NOP2P, { w: why, eos: 1 }); rtcFallbackToEos(why); return; }
       photonSend(EV.NOP2P, { w: why });
-      setTimeout(() => { if (!p2p && inRoom()) rtcGiveUp(why); }, 250);
+      const seq = connSeq;
+      clearTimeout(rtcGiveUpT);
+      rtcGiveUpT = setTimeout(() => { rtcGiveUpT = 0; if (seq === connSeq && !p2p && inRoom()) rtcGiveUp(why); }, 250);
       roomAt = now + 1e9;
       return;
     }
@@ -998,7 +1037,10 @@
         return;
       }
       photonSend(EV.NOP2P, { w: why });
-      rtcTries = 99; rtcNext = now + 1e9; setTimeout(() => { if (!p2p && inRoom()) rtcGiveUp(why); }, 450); return;
+      const seq = connSeq;
+      rtcTries = 99; rtcNext = now + 1e9;
+      clearTimeout(rtcGiveUpT);
+      rtcGiveUpT = setTimeout(() => { rtcGiveUpT = 0; if (seq === connSeq && !p2p && inRoom()) rtcGiveUp(why); }, 450); return;
     }
     rtcTries++; rtcNext = now + 1000;
     J('rtc start, попытка', rtcTries);
@@ -1027,8 +1069,7 @@
       p2pDropC = c;
       p2pDropT = setTimeout(() => {          // чуть позже: пусть последние сообщения успеют дойти
         p2pDropT = 0; if (p2pDropC === c) p2pDropC = null;
-        try { if (c.isJoinedToRoom()) c.leaveRoom(); } catch (e) { }
-        try { c.disconnect(); } catch (e) { }
+        cleanLeaveAndDisconnect(c);
       }, 1500);
     }
     reconn = 0; clearTimeout(reconnTry); mode = ''; clearTimeout(redoT); clearTimeout(redoW);
@@ -1175,6 +1216,9 @@
       if (!G3() || (d.n | 0) !== gen) return;
       const s = d.s | 0;
       if (s === mySlot) { gone('Вы выпали из гонки — связь прервалась'); return; }
+      if (Array.isArray(d.tail) && tin[s]) {
+        for (const it of d.tail) if (Array.isArray(it) && tin[s][it[0]] === undefined) tin[s][it[0]] = it[1];
+      }
       if (goneAt[s] === undefined) { goneAt[s] = d.f | 0; chatSys(slotName(s) + ' выпал — его машина стоит, гонка продолжается'); api().toast(slotName(s) + ' выпал из гонки'); }
     }
     else if (c === EV.RESET) { if (host && started && (d.n | 0) === gen) { sendStart(); api().toast('Второй игрок перезапустил игру'); } }
@@ -1197,7 +1241,10 @@
       if (G3()) { rst3(d); return; }
       if (d.q) {
         rstAsk = { by: d.by | 0, mine: false }; chatSys(roleName(d.by | 0) + ' хочет начать игру заново');
-        if (pauseAt < 0) { pauseAt = Math.max(nextIn, frame); pausedBy = d.by | 0; }
+        if (pauseAt < 0) {
+          pauseAt = Math.max(nextIn, frame); pausedBy = d.by | 0;
+          send(EV.PAUSE, { f: pauseAt, by: pausedBy, n: gen });
+        }
         showPause();
       } else if (d.a) {
         const mine = rstAsk && rstAsk.mine; rstAsk = null;
@@ -1228,16 +1275,62 @@
       peerHash[d.f] = d.h;
       if (mine.hashAt && mine.hashAt[d.f] !== undefined && mine.hashAt[d.f] !== d.h) onDesync();
     } else if (c === EV.STATE) {
-      if (d.ask) { if (host) { syncing = true; sendState(); } return; }
-      if (d.ok) { if (host && syncing) resumeAt(frame); return; }   // на троих «ок» придёт от каждого — продолжаем по первому
-      if (d.d !== undefined) {
+      if (!started || !d) return;
+      if (d.n !== undefined && (d.n | 0) !== gen) return;
+      if (d.ask) {
+        if (!host) return;
+        const now = performance.now();
+        if (syncing || (syncLastSentGen === gen && syncLastSentFrame === frame && now - syncLastSentAt < 1500)) return;
+        syncing = true; syncTries = 0; sendState(); return;
+      }
+      if (d.ok) {
+        if (!host || !syncing) return;
+        if (d.sq !== undefined && (d.sq | 0) !== syncSeq) return;
+        if (G3()) {
+          if (!syncAcks) syncAcks = new Set([mySlot]);
+          if (d.s !== undefined) syncAcks.add(d.s | 0);
+          checkSyncAcks();
+        } else {
+          resumeAt(frame, syncTargetDelay || delay);
+        }
+        return;
+      }
+      if (d.err) {
+        if (host && syncing && (d.sq === undefined || (d.sq | 0) === syncSeq)) {
+          NLOG('гость не смог загрузить состояние — повторяю');
+          if (++syncTries <= 3) sendState();
+          else { resumeAt(frame, syncTargetDelay || delay); api().toast('Не удалось выровнять состояние', true); }
+        }
+        return;
+      }
+      const chunk = typeof d.c === 'string' ? d.c : (typeof d.d === 'string' ? d.d : undefined);
+      if (chunk !== undefined) {
+        if (host) return;
+        const sq = d.sq !== undefined ? (d.sq | 0) : 0;
+        const syncDelay = (typeof d.d === 'number' && d.d >= 1 && d.d <= 8) ? (d.d | 0) : delay;
+        if (rxState && sq && rxState.sq && sq < rxState.sq) return;
         syncing = true;
-        if (!rxState || rxState.t !== d.t || rxState.f !== d.f) rxState = { t: d.t, f: d.f, got: 0, parts: new Array(d.t) };
-        if (rxState.parts[d.i] === undefined) { rxState.parts[d.i] = d.d; rxState.got++; }
-        if (rxState.got === rxState.t) {
-          const s = rxState.parts.join(''), at = rxState.f; rxState = null;
-          try { api().netLoad(s); if (!pick?.plus) api().netCpu(startK); resumeAt(at); send(EV.STATE, { ok: 1 }); say('Выровнялись, продолжаем.'); }
-          catch (e) { say('Не удалось выровнять состояние.'); syncing = false; }
+        armSyncTimeout();
+        if (!rxState || rxState.t !== (d.t | 0) || rxState.f !== (d.f | 0) || rxState.sq !== sq) {
+          rxState = { t: d.t | 0, f: d.f | 0, sq, dl: syncDelay, got: 0, parts: new Array(d.t | 0) };
+        }
+        const idx = d.i | 0;
+        if (idx >= 0 && idx < rxState.t && rxState.parts[idx] === undefined) { rxState.parts[idx] = chunk; rxState.got++; }
+        if (rxState.got === rxState.t && rxState.t > 0) {
+          const s = rxState.parts.join(''), at = rxState.f, dl = rxState.dl, okSq = rxState.sq;
+          rxState = null;
+          try {
+            api().netLoad(s);
+            if (!pick?.plus) api().netCpu(startK);
+            resumeAt(at, dl);
+            send(EV.STATE, G3() ? { ok: 1, s: mySlot, n: gen, sq: okSq } : { ok: 1, n: gen, sq: okSq });
+            say('Выровнялись, продолжаем.');
+          } catch (e) {
+            NLOG('ошибка netLoad при выравнивании: ' + (e && e.message || e));
+            say('Не удалось выровнять состояние — пробую ещё раз…');
+            send(EV.STATE, { err: 1, n: gen, sq: okSq });
+            armSyncTimeout();
+          }
         }
       }
     } else if (c === EV.REDO) { if (host && started) sendStart(); }      // второй перезашёл — начинаем заново
@@ -1253,12 +1346,25 @@
       peerLeft(); say('Второй игрок вышел.');
     }
     else if (c === EV.NEED) {
-      if (G3()) { if ((d.s | 0) !== mySlot) return; }   // на троих просят нажатия конкретного места
-      const batch = []; for (let f = d.f; f < nextIn && batch.length < 64; f++) if (mine[f]) batch.push([f, mine[f]]);
+      if (!started || !d) return;
+      const from = Math.max(0, d.f | 0);
+      if (G3()) {
+        const s = d.s | 0;
+        if (s !== mySlot) {                              // на троих просят нажатия конкретного места (хост отвечает за выпавших)
+          if (host && goneAt[s] !== undefined && tin[s]) {
+            const lim = goneAt[s], batch = [];
+            for (let f = from; f < lim && batch.length < 64; f++) if (tin[s][f] !== undefined) batch.push([f, tin[s][f]]);
+            if (batch.length) send(EV.IN, { v: batch, n: gen, s });
+          }
+          return;
+        }
+      }
+      const batch = []; for (let f = from; f < nextIn && batch.length < 64; f++) if (mine[f]) batch.push([f, mine[f]]);
       if (batch.length) sendIn(batch);
     }
     else if (c === EV.PING) send(EV.PONG, { t: d.t });
     else if (c === EV.PONG) {
+      if (!d || !Number.isFinite(d.t)) return;
       const wasZero = !ping;
       ping = Math.max(1, Math.round(performance.now() - d.t));
       pings.push(ping); if (pings.length > 5) pings.shift();
@@ -1409,6 +1515,7 @@
     ws.onmessage = e => {
       if (hubWs !== ws || !hubActive()) return;
       let m; try { m = JSON.parse(e.data); } catch (x) { return; }
+      if (!m || typeof m !== 'object') return;
       if (m.op === 'hub_state') {
         hubJoined = !!m.joined;
         hubMembers = Array.isArray(m.members) ? m.members : [];
@@ -1620,6 +1727,7 @@
     send(EV.RST, { q: 1, by: myRole(), n: gen });
     chatSys('Вы предложили начать игру заново');
     showGo(true);
+    if (G3() && host) rst3check();
   }
   function answerRestart(ok) {
     if (!rstAsk || rstAsk.mine) return;
@@ -1697,6 +1805,7 @@
     lobbyNp = d.np === 3 ? 3 : 2;
     if (d.k !== undefined) { const k = cpuOk(d.k); if (k !== hostCpu) { if (peer.here) chatSys('Хост поставил частоту ' + cpuLabel(k)); hostCpu = k; if (!started) api().netCpu(k); } }
     if (d.dl !== undefined) { const dl = delayOk(d.dl); if (dl !== hostDelaySel) { hostDelaySel = dl; delay = dl || autoDelay(); if (peer.here) chatSys('Хост поставил задержку ввода: ' + (dl ? (dl + ' кадр. (' + (dl * 20) + ' мс)') : 'Авто')); } }
+    if (d.inf !== undefined) { const inf = !!(d.inf && hasInf(pick)); if (inf !== hostInf) { hostInf = inf; if (peer.here) chatSys(inf ? 'Хост включил бесконечные жизни' : 'Хост выключил бесконечные жизни'); } }
     peer = { nick: d.n, dev: d.d, ready: !!d.r, here: true };
     clearTimeout(joinT);
     if (!wasHere) pingNow();
@@ -1723,9 +1832,16 @@
     if (goneAt[s] !== undefined) return;
     const f = Math.max(frame, (rxMax[s] ?? -1) + 1);
     goneAt[s] = f;
-    send(EV.GONE, { s, f, n: gen });
+    const tail = [];
+    if (tin[s]) {
+      for (let k = Math.max(0, f - 24); k < f; k++) {
+        if (tin[s][k] !== undefined) tail.push([k, tin[s][k]]);
+      }
+    }
+    send(EV.GONE, { s, f, n: gen, tail });
     chatSys(slotName(s) + ' выпал — его машина стоит, гонка продолжается'); api().toast(slotName(s) + ' выпал из гонки');
     if (rstVotes) rst3check();
+    if (host && syncing && syncAcks) checkSyncAcks();
   }
   // рестарт на троих: предложил один — согласиться должны все остальные, кто ещё в гонке; решает хост
   const activeSlots = () => { const a = []; for (let s = 0; s < np; s++) if (goneAt[s] === undefined) a.push(s); return a; };
@@ -1733,7 +1849,10 @@
     if (d.q) {
       rstAsk = { by: d.by | 0, mine: false }; chatSys(roleName(d.by | 0) + ' хочет начать игру заново');
       if (host) rstVotes = new Set([d.by | 0]);
-      if (pauseAt < 0) { pauseAt = Math.max(nextIn, frame); pausedBy = d.by | 0; }
+      if (pauseAt < 0) {
+        pauseAt = Math.max(nextIn, frame); pausedBy = d.by | 0;
+        send(EV.PAUSE, { f: pauseAt, by: pausedBy, n: gen });
+      }
       showPause(); return;
     }
     if (!d.a) return;
@@ -1841,6 +1960,7 @@
   function hudIdle() { hudAt = 0; updHud(); }
   // второй игрок ушёл до начала игры — хост остаётся в комнате и ждёт нового
   function peerLeft() {
+    clearTimeout(startT); startT = 0; starting = false;
     if (p2p) {                                       // комнаты на сервере уже нет — ждать нового игрока негде
       const was = staged || started; leave(false); if (was) api().home('');
       toPick('Второй игрок вышел.'); return;
@@ -1894,9 +2014,14 @@
     if (G3pre()) for (let s = 0; s < np; s++) if (s !== mySlot) { tin[s] = []; for (let i = 0; i < delay; i++) tin[s][i] = zero; rxMax[s] = delay - 1; }
     const e0 = early.filter(x => (x.n | 0) === gen); early = [];
     for (const x of e0) {
-      if (G3pre()) { const a = tin[x.s | 0]; if (a) for (const it of x.v) if (a[it[0]] === undefined) a[it[0]] = it[1]; continue; }
+      if (G3pre()) {
+        const s = x.s | 0, a = tin[s];
+        if (a) for (const it of x.v) if (a[it[0]] === undefined) { a[it[0]] = it[1]; if (host && it[0] > (rxMax[s] ?? -1)) rxMax[s] = it[0]; }
+        continue;
+      }
       for (const it of x.v) if (theirs[it[0]] === undefined) theirs[it[0]] = it[1];
     }
+    clearTimeout(syncT); syncT = 0; syncTries = 0; rxState = null; syncAcks = null; syncTargetDelay = 0;
     nextIn = delay; syncing = false; waitSince = 0; peerHash = {}; stalls = 0; stallWin = 0; tuneAt = 0;
     perfAt = 0; perfN = 0; perfT = 0; stallStart = 0; stallLogged = false;
     pingAt = 0; peerAway = 0; needAt = 0; peerGoneAt = 0; peerBye = false; mode = ''; waitStart = false; peerOff = false;
@@ -1905,6 +2030,8 @@
     started = true; st = 'play'; askExit = false; hideAsk(); close(); render(); showHud(true); showDrop(); netStatus(); api().ctlRefresh();
   }
   function stopGame() { clearTimeout(startT); startT = 0; starting = false; lastStallFrame = -1;
+    clearTimeout(syncT); syncT = 0; syncing = false; syncTries = 0; rxState = null; syncAcks = null; syncTargetDelay = 0;
+    mine = []; mine.hashAt = []; theirs = []; nextIn = 0;
     if (pauseAt >= 0) { try { api().hold(false); } catch (e) { } }   // вышли с паузы — снять затемнение паузы
     pauseAt = -1; pausedBy = -1; rstAsk = null; screenChat(false); showHud(false); showGo(false); if (rst) rst.classList.remove('show'); if (dropBox) dropBox.classList.remove('show'); if (started) { started = false; try { api().release(); api().status(''); } catch (e) { } } }
 
@@ -2024,7 +2151,11 @@
   }
   // Из списка сетевых игр — уже наружу, в главное меню: только после подтверждения.
   function askQuit() {
-    ask('Выйти из игры по сети?', 'Вы вернётесь в главное меню.', 'Выйти', () => { close(); if (lbc && st === 'pick') dropClient(); });
+    ask('Выйти из игры по сети?', 'Вы вернётесь в главное меню.', 'Выйти', () => {
+      if (netMode === 'ip' && ipRole === 'host') ipStopHost(true);
+      close();
+      if (lbc && st === 'pick') dropClient();
+    });
   }
   // Esc и крестик окна: шаг назад. Пароль → список; комната → список; список → «Выйти из игры по сети?».
   function back() {
@@ -2057,7 +2188,7 @@
   const active = () => started || staged;
 
   function tick(dt) {
-    if (!started) return;              // первый кадр на паузе — ждём «Начать игру»
+    if (!started || starting) return;  // первый кадр на паузе или фаза выравнивания старта — ждём begin()
     const A = api();
     if (syncing) { perfAt = 0; updHud(false); return; }
     if ((reconn && !direct()) || mode || waitStart || peerGoneAt) {   // переподключаемся / перезаходим / ждём второго — машина стоит
@@ -2173,7 +2304,7 @@
       // и просим у второго его нажатия с нужного кадра (быстрое восстановление при потере UDP-пакета)
       if (performance.now() - waitSince > 60 && performance.now() - needAt > 120) {
         needAt = performance.now();
-        if (G3()) { for (let s = 0; s < np; s++) if (s !== mySlot && goneAt[s] === undefined && tin[s] && tin[s][frame] === undefined) send(EV.NEED, { f: frame, s }); }
+        if (G3()) { for (let s = 0; s < np; s++) if (s !== mySlot && (goneAt[s] === undefined || frame < goneAt[s]) && tin[s] && tin[s][frame] === undefined) send(EV.NEED, { f: frame, s }); }
         else send(EV.NEED, { f: frame });
       }
       else if (performance.now() - waitSince > 1200) {
@@ -2188,22 +2319,61 @@
   }
 
   // ---------- выравнивание после расхождения ----------
+  function armSyncTimeout() {
+    clearTimeout(syncT);
+    syncT = setTimeout(() => {
+      syncT = 0;
+      if (!started || !syncing) return;
+      if (++syncTries > 3) {
+        NLOG('выравнивание не удалось после повторных попыток на кадре ' + frame);
+        say('Не удалось выровнять состояние.');
+        if (host) resumeAt(frame, syncTargetDelay || delay);
+        else { syncing = false; desync = false; rxState = null; }
+        return;
+      }
+      NLOG('таймаут выравнивания состояния на кадре ' + frame + ' — повторяю (' + syncTries + ')');
+      if (host) sendState();
+      else { rxState = null; send(EV.STATE, { ask: 1, n: gen }); armSyncTimeout(); }
+    }, 6000);
+  }
+  function checkSyncAcks() {
+    if (!host || !syncing) return;
+    if (G3()) {
+      if (!syncAcks || !activeSlots().every(s => syncAcks.has(s))) return;
+    }
+    resumeAt(frame, syncTargetDelay || delay);
+  }
   function onDesync() {
     if (syncing) return;
-    syncing = true; desync = true;
+    syncing = true; desync = true; syncTries = 0;
     NLOG('машины разошлись на кадре ' + frame + ', выравниваю');
     say('Машины разошлись, выравниваю…');
-    if (host) sendState(); else send(EV.STATE, { ask: 1 });
+    if (host) sendState(); else { send(EV.STATE, { ask: 1, n: gen }); armSyncTimeout(); }
   }
   function sendState() {
-    const s = api().netSave(), n = Math.ceil(s.length / CHUNK);
-    for (let i = 0; i < n; i++) send(EV.STATE, { f: frame, i: i, t: n, d: s.slice(i * CHUNK, (i + 1) * CHUNK) });
+    syncSeq++;
+    const sq = syncSeq, dly = delay;
+    syncTargetDelay = dly;
+    syncLastSentGen = gen; syncLastSentFrame = frame; syncLastSentAt = performance.now();
+    if (G3()) syncAcks = new Set([mySlot]); else syncAcks = null;
+    let s;
+    try { s = api().netSave(); } catch (e) {
+      NLOG('ошибка netSave при выравнивании: ' + (e && e.message || e));
+      say('Не удалось сохранить состояние.');
+      syncing = false; clearTimeout(syncT); syncT = 0; return;
+    }
+    const n = Math.ceil(s.length / CHUNK);
+    for (let i = 0; i < n; i++) send(EV.STATE, { f: frame, i: i, t: n, c: s.slice(i * CHUNK, (i + 1) * CHUNK), d: dly, n: gen, sq: sq });
+    armSyncTimeout();
+    if (G3()) checkSyncAcks();
   }
-  function resumeAt(f) {
+  function resumeAt(f, syncDelay) {
+    clearTimeout(syncT); syncT = 0; syncTries = 0;
+    if (syncDelay >= 1 && syncDelay <= 8) delay = syncDelay | 0;
     const zero = [0, 0, 0, 0, 0, 0, 0, 0, 0];
-    frame = f; mine = []; mine.hashAt = []; theirs = []; peerHash = {};
+    frame = f; mine = []; mine.hashAt = []; theirs = []; peerHash = {}; rxState = null; rxMax = {}; syncAcks = null; syncTargetDelay = 0;
     for (let i = f; i < f + delay; i++) { mine[i] = zero; theirs[i] = zero; }
-    if (G3()) for (const s in tin) { tin[s] = []; for (let i = f; i < f + delay; i++) tin[s][i] = zero; }
+    if (G3()) for (const s in tin) { tin[s] = []; for (let i = f; i < f + delay; i++) tin[s][i] = zero; rxMax[s] = f + delay - 1; }
     nextIn = f + delay; acc = 0; syncing = false; desync = false; waitSince = 0;
   }
 
@@ -2379,7 +2549,7 @@
   function peekDrop() {
     const c = peekC; peekC = null; peekKind = ''; peekRooms = [];
     if (c) {
-      c.onStateChange = () => { }; c.onRoomListUpdate = () => { }; c.onError = () => { };
+      c.onStateChange = () => { }; c.onRoomListUpdate = () => { }; c.onRoomList = () => { }; c.onError = () => { };
       try { c.disconnect(); } catch (e) { }
     }
   }
@@ -2404,6 +2574,7 @@
         c.connectToRegionMaster();
       } else if (peekC.state() === ZXWsClient.State.JoinedLobby) {
         peekRooms = peekC.availableRooms();
+        updRooms();
       }
     } else if (want === 'photon') {
       const P = window.Photon; if (!P) return;
@@ -2412,6 +2583,7 @@
         const c = new P.LoadBalancing.LoadBalancingClient(P.ConnectionProtocol.Wss, APP_ID, '1.0');
         peekC = c; peekKind = 'photon';
         c.onRoomListUpdate = () => { if (peekC === c) { peekRooms = c.availableRooms(); updRooms(); } };
+        c.onRoomList = c.onRoomListUpdate;
         c.onStateChange = s => {
           if (peekC !== c) return;
           if (s === PS.Disconnected || s === PS.Error) { peekC = null; peekKind = ''; peekRooms = []; updRooms(); }
@@ -2419,6 +2591,7 @@
         c.connectToRegionMaster(REGION);
       } else if (peekC.state() === PS.JoinedLobby) {
         peekRooms = peekC.availableRooms();
+        updRooms();
       }
     }
   }
@@ -2663,8 +2836,17 @@
           const val = el('div', 'netCpuVal', plusTempoLabel(netPlusTempo));
           const sl = el('input', 'netCpuSl'); sl.type = 'range'; sl.min = -30; sl.max = 30; sl.step = 1; sl.value = netPlusTempo;
           sl.title = 'От −30% до +30% от базового темпа. Двойной щелчок — 0%. В процессе игры не меняется.';
-          sl.addEventListener('pointerdown', () => { cpuDrag = true; });
-          const done = () => { cpuDrag = false; if (renderLater) { renderLater = false; render(); } };
+          const done = () => {
+            window.removeEventListener('pointerup', done);
+            window.removeEventListener('pointercancel', done);
+            if (!cpuDrag) return;
+            cpuDrag = false; if (renderLater) { renderLater = false; render(); }
+          };
+          sl.addEventListener('pointerdown', () => {
+            cpuDrag = true;
+            window.addEventListener('pointerup', done, { once: true });
+            window.addEventListener('pointercancel', done, { once: true });
+          });
           sl.addEventListener('pointerup', done); sl.addEventListener('pointercancel', done); sl.addEventListener('blur', done);
           const commit = v => {
             netPlusTempo = plusTempoOk(v); sl.value = netPlusTempo; val.textContent = plusTempoLabel(netPlusTempo);
@@ -2679,8 +2861,17 @@
           const val = el('div', 'netCpuVal', cpuLabel(netCpuSel));
           const sl = el('input', 'netCpuSl'); sl.type = 'range'; sl.min = 20; sl.max = 40; sl.step = 1; sl.value = Math.round(netCpuSel * 20);
           sl.title = 'От 3.5 до 7 МГц, шаг 0.175 МГц. У второго игрока частота подтянется сама. Не все игры выдерживают разгон.';
-          sl.addEventListener('pointerdown', () => { cpuDrag = true; });
-          const done = () => { cpuDrag = false; if (renderLater) { renderLater = false; render(); } };
+          const done = () => {
+            window.removeEventListener('pointerup', done);
+            window.removeEventListener('pointercancel', done);
+            if (!cpuDrag) return;
+            cpuDrag = false; if (renderLater) { renderLater = false; render(); }
+          };
+          sl.addEventListener('pointerdown', () => {
+            cpuDrag = true;
+            window.addEventListener('pointerup', done, { once: true });
+            window.addEventListener('pointercancel', done, { once: true });
+          });
           sl.addEventListener('pointerup', done); sl.addEventListener('pointercancel', done); sl.addEventListener('blur', done);
           sl.oninput = () => { netCpuSel = cpuOk(sl.value / 20); val.textContent = cpuLabel(netCpuSel); api().netCpu(netCpuSel); };
           sl.onchange = () => { netCpuSel = cpuOk(sl.value / 20); lsSet('zx.netcpu', String(netCpuSel)); api().netCpu(netCpuSel); sendLobby(); };
@@ -2691,8 +2882,17 @@
         const dVal = el('div', 'netCpuVal', delayLabel(netDelaySel));
         const dSl = el('input', 'netCpuSl'); dSl.type = 'range'; dSl.min = 0; dSl.max = 8; dSl.step = 1; dSl.value = netDelaySel;
         dSl.title = '0 — Авто (подбирается по пингу). 1–8 кадров (20–160 мс) — вручную для обоих игроков. Двойной щелчок — Авто.';
-        dSl.addEventListener('pointerdown', () => { cpuDrag = true; });
-        const dDone = () => { cpuDrag = false; if (renderLater) { renderLater = false; render(); } };
+        const dDone = () => {
+          window.removeEventListener('pointerup', dDone);
+          window.removeEventListener('pointercancel', dDone);
+          if (!cpuDrag) return;
+          cpuDrag = false; if (renderLater) { renderLater = false; render(); }
+        };
+        dSl.addEventListener('pointerdown', () => {
+          cpuDrag = true;
+          window.addEventListener('pointerup', dDone, { once: true });
+          window.addEventListener('pointercancel', dDone, { once: true });
+        });
         dSl.addEventListener('pointerup', dDone); dSl.addEventListener('pointercancel', dDone); dSl.addEventListener('blur', dDone);
         const commitDelay = v => {
           netDelaySel = delayOk(v); dSl.value = netDelaySel; dVal.textContent = delayLabel(netDelaySel);
@@ -2940,12 +3140,13 @@
     render(); box.classList.add('show');
     const appEl = $('#app'); if (appEl) appEl.classList.add('netOpen');
     if (st === 'pick') refreshRooms(); if (!hubOff) hubEnsure();
+    if (netMode === 'ip' && ipRole === 'host' && ipInfo && ipInfo.running) ipPollLoop();
   }
   function close() {
     if (box) box.classList.remove('show');
     const appEl = $('#app'); if (appEl) appEl.classList.remove('netOpen');
     closeModeMenu(); closeClrPop(); peekDrop();
-    if (!inRoom() && !started) { hubDisconnect(); dropClient(); rooms = []; netStatus(); }
+    if (!inRoom() && !started) { clearTimeout(ipPoll); ipPoll = 0; hubDisconnect(); dropClient(); rooms = []; netStatus(); }
   }
   const isOpen = () => !!box && box.classList.contains('show');
 

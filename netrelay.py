@@ -9,7 +9,7 @@
     python3 netrelay.py 47800
 Только стандартная библиотека Python, ничего ставить не нужно.
 """
-import asyncio, base64, hashlib, ipaddress, json, re, socket, struct, sys, threading, time, urllib.parse, urllib.request
+import asyncio, base64, hashlib, ipaddress, json, re, socket, struct, sys, threading, time, urllib.error, urllib.parse, urllib.request
 
 PORT = 47800
 GUID = b'258EAFA5-E914-47DA-95CA-C5AB0DC85B11'
@@ -209,19 +209,21 @@ class Relay:
                     break
                 op = h[0] & 0x0F; fin = h[0] & 0x80; ln = h[1] & 0x7F; masked = h[1] & 0x80
                 if ln == 126:
-                    ln = struct.unpack('>H', await reader.readexactly(2))[0]
+                    ln = struct.unpack('>H', await asyncio.wait_for(reader.readexactly(2), 9))[0]
                 elif ln == 127:
-                    ln = struct.unpack('>Q', await reader.readexactly(8))[0]
+                    ln = struct.unpack('>Q', await asyncio.wait_for(reader.readexactly(8), 9))[0]
                 if ln > MAX_MSG:
                     break
-                mask = await reader.readexactly(4) if masked else None
-                data = await reader.readexactly(ln) if ln else b''
+                mask = await asyncio.wait_for(reader.readexactly(4), 9) if masked else None
+                data = await asyncio.wait_for(reader.readexactly(ln), 9) if ln else b''
                 if mask:
                     data = bytes(b ^ mask[i & 3] for i, b in enumerate(data))
                 if op == 8:                       # закрыть
                     break
                 if op == 9:                       # ping → pong
-                    writer.write(bytes([0x8A, len(data)]) + data[:125]); continue
+                    p = data[:125]
+                    writer.write(bytes([0x8A, len(p)]) + p)
+                    continue
                 if op == 10:
                     continue
                 buf += data
@@ -266,41 +268,68 @@ class Relay:
                 else 'порт %d недоступен (%s)' % (self.port, e.strerror or e)
             ready.set(); return
         ready.set()
-        async with self.server:
-            await self.server.serve_forever()
+        try:
+            async with self.server:
+                await self.server.serve_forever()
+        except asyncio.CancelledError:
+            pass
 
     def start(self):
         """Запустить в фоновом потоке. Возвращает '' или текст ошибки."""
         ready = threading.Event()
 
         def run():
-            self.loop = asyncio.new_event_loop()
-            asyncio.set_event_loop(self.loop)
+            loop = asyncio.new_event_loop()
+            self.loop = loop
+            asyncio.set_event_loop(loop)
             try:
-                self.loop.run_until_complete(self._main(ready))
+                loop.run_until_complete(self._main(ready))
             except asyncio.CancelledError:          # остановили — это нормально
                 pass
             except Exception as e:
                 self.error = self.error or str(e); ready.set()
+            finally:
+                try:
+                    pending = asyncio.all_tasks(loop)
+                    for t in pending:
+                        t.cancel()
+                    if pending:
+                        loop.run_until_complete(asyncio.gather(*pending, return_exceptions=True))
+                except Exception:
+                    pass
+                try:
+                    loop.close()
+                except Exception:
+                    pass
+                self.server = None
+                self.loop = None
         self.thread = threading.Thread(target=run, daemon=True)
         self.thread.start()
         ready.wait(5)
         return self.error
 
     def stop(self):
-        if self.loop and self.server:
+        loop = self.loop
+        srv = self.server
+        if loop and not loop.is_closed():
             def _s():
                 for c in list(self.conns):
                     c.close()
-                self.server.close()
+                if srv:
+                    srv.close()
             try:
-                self.loop.call_soon_threadsafe(_s)
+                loop.call_soon_threadsafe(_s)
             except RuntimeError:
                 pass
+        th = self.thread
+        if th and th.is_alive() and th is not threading.current_thread():
+            th.join(timeout=2.0)
+        self.thread = None
 
     @property
     def running(self):
-        return bool(self.server) and not self.error and self.server.is_serving()
+        srv = self.server
+        return bool(srv) and not self.error and srv.is_serving()
 
 
 # ---------- адреса: внешний IP, адреса в локальной сети, проброс порта на роутере (UPnP) ----------
@@ -316,7 +345,8 @@ def is_gray(ip):
 def external_ip():
     for url in ('https://api.ipify.org', 'https://ipv4.icanhazip.com', 'https://ifconfig.me/ip', 'https://checkip.amazonaws.com'):
         try:
-            s = urllib.request.urlopen(url, timeout=4).read().decode('ascii', 'replace').strip()
+            with urllib.request.urlopen(url, timeout=4) as resp:
+                s = resp.read().decode('ascii', 'replace').strip()
             ipaddress.IPv4Address(s)
             return s
         except Exception:
@@ -327,7 +357,9 @@ def external_ip():
 def lan_ips():
     out = []
     try:
-        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); s.connect(('8.8.8.8', 53)); out.append(s.getsockname()[0]); s.close()
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.connect(('8.8.8.8', 53))
+            out.append(s.getsockname()[0])
     except Exception:
         pass
     try:
@@ -349,11 +381,10 @@ class Upnp:
         msg = 'M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nMAN: "ssdp:discover"\r\nMX: 2\r\nST: %s\r\n\r\n'
         sts = ['urn:schemas-upnp-org:device:InternetGatewayDevice:1', 'urn:schemas-upnp-org:device:InternetGatewayDevice:2',
                'urn:schemas-upnp-org:service:WANIPConnection:1', 'urn:schemas-upnp-org:service:WANPPPConnection:1']
-        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM, socket.IPPROTO_UDP)
-        s.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_TTL, 2)
-        s.settimeout(0.5)
         locs = []
-        try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM, socket.IPPROTO_UDP) as s:
+            s.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_TTL, 2)
+            s.settimeout(0.5)
             for st in sts:
                 s.sendto((msg % st).encode(), ('239.255.255.250', 1900))
             end = time.time() + 2.5
@@ -365,11 +396,10 @@ class Upnp:
                 m = re.search(r'^location:\s*(\S+)', data, re.I | re.M)
                 if m and m.group(1) not in locs:
                     locs.append(m.group(1))
-        finally:
-            s.close()
         for loc in locs:
             try:
-                xml = urllib.request.urlopen(loc, timeout=3).read().decode('utf-8', 'replace')
+                with urllib.request.urlopen(loc, timeout=3) as resp:
+                    xml = resp.read().decode('utf-8', 'replace')
             except Exception:
                 continue
             base = (re.search(r'<URLBase>\s*([^<\s]+)\s*</URLBase>', xml) or [None, loc])[1]
@@ -379,7 +409,9 @@ class Upnp:
                     self.url = urllib.parse.urljoin(base, cu.group(1)); self.st = st.group(1)
                     host = urllib.parse.urlparse(self.url).hostname
                     try:
-                        u = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); u.connect((host, 1900)); self.lan = u.getsockname()[0]; u.close()
+                        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as u:
+                            u.connect((host, 1900))
+                            self.lan = u.getsockname()[0]
                     except Exception:
                         pass
                     return True
@@ -392,7 +424,8 @@ class Upnp:
                % (action, self.st, body, action))
         rq = urllib.request.Request(self.url, env.encode(), {'Content-Type': 'text/xml; charset="utf-8"', 'SOAPAction': '"%s#%s"' % (self.st, action)})
         try:
-            return urllib.request.urlopen(rq, timeout=4).read().decode('utf-8', 'replace')
+            with urllib.request.urlopen(rq, timeout=4) as resp:
+                return resp.read().decode('utf-8', 'replace')
         except urllib.error.HTTPError as e:
             txt = e.read().decode('utf-8', 'replace')
             code = re.search(r'<errorCode>(\d+)</errorCode>', txt)
@@ -437,39 +470,65 @@ class Host:
     def __init__(self, log=None):
         self.relay = None; self.upnp = None; self.log = log or (lambda m: None)
         self.inf = {}
+        self._lock = threading.Lock()
+        self._gen = 0
 
     def start(self, port=PORT):
         port = int(port or PORT)
-        if self.relay and self.relay.running and self.relay.port == port:
-            return self.info()
+        with self._lock:
+            if self.relay and self.relay.running and self.relay.port == port:
+                return self.info()
         self.stop()
-        self.relay = Relay(port, self.log)
-        err = self.relay.start()
+        relay = Relay(port, self.log)
+        err = relay.start()
         if err:
-            self.relay = None
             return {'ok': False, 'text': 'Не получилось запустить сервер: ' + err}
-        self.inf = {'ok': True, 'port': port, 'lan': lan_ips(), 'ext': '', 'wan': '', 'upnp': '', 'upnpOk': False, 'busy': True}
-        threading.Thread(target=self._probe, args=(port,), daemon=True).start()
+        with self._lock:
+            self._gen += 1
+            gen = self._gen
+            self.relay = relay
+            self.inf = {'ok': True, 'port': port, 'lan': lan_ips(), 'ext': '', 'wan': '', 'upnp': '', 'upnpOk': False, 'busy': True}
+        threading.Thread(target=self._probe, args=(port, gen), daemon=True).start()
         return self.info()
 
-    def _probe(self, port):
+    def _probe(self, port, gen):
+        u = Upnp()
+        ok, txt, wan = False, '', ''
         try:
-            self.upnp = Upnp()
-            ok, txt, wan = self.upnp.open(port)
-            self.inf.update(upnp=txt, upnpOk=ok, wan=wan)
+            ok, txt, wan = u.open(port)
         except Exception as e:
-            self.inf.update(upnp='UPnP: %s' % e)
+            txt = 'UPnP: %s' % e
+        stale = False
+        with self._lock:
+            if gen != self._gen:
+                stale = True
+            else:
+                self.upnp = u
+                self.inf.update(upnp=txt, upnpOk=ok, wan=wan)
+        if stale:
+            try:
+                u.close()
+            except Exception:
+                pass
+            return
+        ext = ''
         try:
-            self.inf['ext'] = external_ip()
+            ext = external_ip()
         except Exception:
             pass
-        self.inf['busy'] = False
+        with self._lock:
+            if gen == self._gen:
+                self.inf['ext'] = ext
+                self.inf['busy'] = False
 
     def info(self):
-        if not self.relay or not self.relay.running:
+        with self._lock:
+            relay = self.relay
+            d = dict(self.inf)
+        if not relay or not relay.running:
             return {'ok': False, 'running': False, 'text': 'Сервер не запущен.'}
-        d = dict(self.inf); d['running'] = True
-        d['rooms'] = len(self.relay.rooms); d['players'] = len(self.relay.conns)
+        d['running'] = True
+        d['rooms'] = len(relay.rooms); d['players'] = len(relay.conns)
         ext, wan, lan = d.get('ext'), d.get('wan'), d.get('lan') or []
         d['direct'] = bool(ext and ext in lan)                  # внешний адрес прямо на этом компьютере — роутера нет
         d['gray'] = bool(wan and is_gray(wan))                  # роутер сам получил серый адрес — провайдер за NAT
@@ -477,14 +536,17 @@ class Host:
         return d
 
     def stop(self):
-        if self.upnp:
+        with self._lock:
+            self._gen += 1
+            upnp, self.upnp = self.upnp, None
+            relay, self.relay = self.relay, None
+        if upnp:
             try:
-                self.upnp.close()
+                upnp.close()
             except Exception:
                 pass
-            self.upnp = None
-        if self.relay:
-            self.relay.stop(); self.relay = None
+        if relay:
+            relay.stop()
         return {'ok': True, 'running': False}
 
 

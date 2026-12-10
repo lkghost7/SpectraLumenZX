@@ -21,9 +21,10 @@ function diskFromTRD(d) {
 function trdBuild(files) {
   const img = new Uint8Array(655360); let pos = 16, n = 0;
   for (const f of files) {
-    if (n >= 128 || pos + f.secs > 2560) break;
-    img.set(f.head.subarray(0, 13), n * 16); img[n * 16 + 13] = f.secs; img[n * 16 + 14] = pos & 15; img[n * 16 + 15] = pos >> 4;
-    img.set(f.data.subarray(0, f.secs * 256), pos * 256); pos += f.secs; n++;
+    const secs = Number.isFinite(f.secs) && f.secs >= 0 ? f.secs | 0 : 0;
+    if (n >= 128 || pos + secs > 2560) break;
+    img.set(f.head.subarray(0, 13), n * 16); img[n * 16 + 13] = secs; img[n * 16 + 14] = pos & 15; img[n * 16 + 15] = pos >> 4;
+    img.set(f.data.subarray(0, secs * 256), pos * 256); pos += secs; n++;
   }
   const free = 2560 - pos;
   img[0x8E1] = pos & 15; img[0x8E2] = pos >> 4; img[0x8E3] = 0x16; img[0x8E4] = n; img[0x8E5] = free & 255; img[0x8E6] = free >> 8; img[0x8E7] = 0x10;
@@ -31,8 +32,10 @@ function trdBuild(files) {
   return img;
 }
 function diskFromSCL(d) {
+  if (d.length < 9) throw new Error('повреждённый SCL');
   const n = d[8], files = []; let p = 9 + n * 14;
-  for (let i = 0; i < n; i++) { const h = d.subarray(9 + i * 14, 9 + i * 14 + 14), secs = h[13]; files.push({ head: h, secs, data: d.subarray(p, p + secs * 256) }); p += secs * 256; }
+  if (p > d.length) throw new Error('повреждённый SCL');
+  for (let i = 0; i < n; i++) { const h = d.subarray(9 + i * 14, 9 + i * 14 + 14), secs = h[13] || 0; files.push({ head: h, secs, data: d.subarray(p, p + secs * 256) }); p += secs * 256; }
   return diskFromTRD(trdBuild(files));
 }
 function isHobeta(d) {
@@ -41,18 +44,23 @@ function isHobeta(d) {
   return (sum & 0xFFFF) === (d[15] | (d[16] << 8));
 }
 function diskFromHobeta(d) {
+  if (d.length < 17) throw new Error('повреждённый Hobeta');
   const secs = d[14] || Math.ceil((d.length - 17) / 256), data = new Uint8Array(secs * 256); data.set(d.subarray(17, 17 + secs * 256));
   return diskFromTRD(trdBuild([{ head: d.subarray(0, 13), secs, data }]));
 }
 function diskFromFDI(d) {
+  if (d.length < 14) throw new Error('повреждённый FDI');
   const W = a => d[a] | (d[a + 1] << 8), D = a => (d[a] | (d[a + 1] << 8) | (d[a + 2] << 16) | (d[a + 3] << 24)) >>> 0;
   const cyls = W(4), heads = W(6), dataOff = W(10), extra = W(12);
+  if (cyls === 0 || cyls > 256 || heads === 0 || heads > 2) throw new Error('повреждённый FDI');
   const disk = { cyls, sides: 2, trk: [], dirty: false }; let p = 14 + extra;
-  for (let c = 0; c < cyls; c++) for (let s = 0; s < heads; s++) {
+  outer: for (let c = 0; c < cyls; c++) for (let s = 0; s < heads; s++) {
+    if (p + 7 > d.length) break outer;
     const toff = dataOff + D(p), ns = d[p + 6], secs = []; p += 7;
+    if (p + 7 * ns > d.length) break outer;
     for (let k = 0; k < ns; k++, p += 7) {
       const n = d[p + 3] & 7, len = 128 << n, o = toff + W(p + 5), data = new Uint8Array(len);
-      data.set(d.subarray(o, Math.min(d.length, o + len)));
+      if (o >= 0 && o < d.length) data.set(d.subarray(o, Math.min(d.length, o + len)));
       secs.push({ c: d[p], h: d[p + 1], r: d[p + 2], n, data });
     }
     if (s < 2) disk.trk[c * 2 + s] = secs;
@@ -60,17 +68,19 @@ function diskFromFDI(d) {
   return disk;
 }
 function diskFromUDI(d) {
+  if (d.length < 16) throw new Error('повреждённый UDI');
   const cyls = d[9] + 1, sides = d[10] + 1, ext = (d[12] | (d[13] << 8) | (d[14] << 16) | (d[15] << 24)) >>> 0;
   const disk = { cyls, sides: 2, trk: [], dirty: false }; let p = 16 + ext;
-  for (let c = 0; c < cyls; c++) for (let s = 0; s < sides; s++) {
-    if (p + 3 > d.length) break;
-    const type = d[p], tlen = d[p + 1] | (d[p + 2] << 8), t = d.subarray(p + 3, p + 3 + tlen), cl = d.subarray(p + 3 + tlen, p + 3 + tlen + ((tlen + 7) >> 3));
-    p += 3 + tlen + ((tlen + 7) >> 3);
+  outer: for (let c = 0; c < cyls; c++) for (let s = 0; s < sides; s++) {
+    if (p + 3 > d.length) break outer;
+    const type = d[p], rawLen = d[p + 1] | (d[p + 2] << 8), t = d.subarray(p + 3, Math.min(d.length, p + 3 + rawLen));
+    const tlen = t.length, cl = d.subarray(Math.min(d.length, p + 3 + rawLen), Math.min(d.length, p + 3 + rawLen + ((rawLen + 7) >> 3)));
+    p += 3 + rawLen + ((rawLen + 7) >> 3);
     const secs = []; let last = null;
     if (type === 0) for (let i = 0; i + 1 < tlen; i++) {
-      if (t[i] !== 0xA1 || !(cl[i >> 3] & (1 << (i & 7))) || t[i + 1] === 0xA1) continue;
+      if (t[i] !== 0xA1 || !((cl[i >> 3] || 0) & (1 << (i & 7))) || t[i + 1] === 0xA1) continue;
       const m = t[i + 1];
-      if (m === 0xFE) { last = { c: t[i + 2], h: t[i + 3], r: t[i + 4], n: t[i + 5] & 7, data: null }; i += 6; }
+      if (m === 0xFE && i + 5 < tlen) { last = { c: t[i + 2], h: t[i + 3], r: t[i + 4], n: t[i + 5] & 7, data: null }; i += 6; }
       else if ((m === 0xFB || m === 0xF8) && last && !last.data) { const len = 128 << last.n; last.data = new Uint8Array(len); last.data.set(t.subarray(i + 2, Math.min(tlen, i + 2 + len))); secs.push(last); i += 1 + len; last = null; }
     }
     if (s < 2) disk.trk[c * 2 + s] = secs;
@@ -124,7 +134,7 @@ function Beta(zx) {
   let cmd = 0, status = 0, track = 0, sector = 1, data = 0, cyl = 0, side = 0, drive = 0, intrq = 0, drq = 0, dir = 1;
   let mode = 0, buf = null, pos = 0, len = 0, multi = false, type1 = true, intrqAt = 0, idc = 0;
   let wt = null, lastIO = -1e9;
-  const now = () => zx.frameBase + zx.cpu.t;
+  const now = () => zx.rt ? zx.rt() : (zx.frameBase + zx.cpu.t);
   const dsk = () => drive === 0 ? wd.disk : drive === 1 ? wd.diskB : null;
   const done = () => { mode = 0; drq = 0; intrq = 1; };
   const tick = () => { if (intrqAt && now() >= intrqAt) { intrqAt = 0; intrq = 1; } };
@@ -208,7 +218,30 @@ function Beta(zx) {
         if (!(v & 4)) { mode = 0; drq = 0; intrq = 0; intrqAt = 0; status = 0; type1 = true; wt = null; }
     }
   };
-  wd.reset = () => { cmd = 0; status = 0; track = 0; sector = 1; data = 0; cyl = 0; side = 0; drive = 0; intrq = 0; drq = 0; mode = 0; type1 = true; intrqAt = 0; idc = 0; lastIO = -1e9; wt = null; };
+  wd.reset = () => { cmd = 0; status = 0; track = 0; sector = 1; data = 0; cyl = 0; side = 0; drive = 0; intrq = 0; drq = 0; dir = 1; mode = 0; buf = null; pos = 0; len = 0; multi = false; type1 = true; intrqAt = 0; idc = 0; lastIO = -1e9; wt = null; };
+  wd.getState = () => ({
+    cmd, status, track, sector, data, cyl, side, drive, intrq, drq, dir,
+    mode: mode === 3 ? 0 : mode,
+    buf: (mode === 1 || mode === 2) && buf ? buf.slice() : null,
+    pos, len, multi, type1, intrqAt, idc, lastIO
+  });
+  wd.setState = s => {
+    if (!s) { wd.reset(); return; }
+    cmd = s.cmd | 0; status = s.status | 0; track = s.track | 0; sector = s.sector | 0; data = s.data | 0;
+    cyl = s.cyl | 0; side = s.side | 0; drive = s.drive | 0; intrq = s.intrq | 0; drq = s.drq | 0;
+    dir = s.dir === -1 ? -1 : 1;
+    mode = s.mode | 0; multi = !!s.multi; type1 = s.type1 !== false;
+    intrqAt = s.intrqAt || 0; idc = s.idc | 0; lastIO = s.lastIO !== undefined ? s.lastIO : -1e9;
+    wt = null;
+    if (mode === 1 || mode === 2) {
+      const sec = mode === 2 ? find() : null;
+      buf = sec ? sec.data : (s.buf ? s.buf.slice() : null);
+      pos = s.pos | 0; len = buf ? Math.min(s.len | 0, buf.length) : 0;
+      if (!buf || pos >= len) { mode = 0; drq = 0; buf = null; pos = 0; len = 0; }
+    } else {
+      mode = 0; buf = null; pos = 0; len = 0;
+    }
+  };
   wd.busy = () => now() - lastIO < 150000;   // the program talked to the drive within the last two frames
   return wd;
 }

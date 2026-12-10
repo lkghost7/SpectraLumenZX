@@ -11,9 +11,9 @@ def pip(*pk):
     subprocess.check_call([sys.executable, '-m', 'pip', 'install', '--user', '--disable-pip-version-check', '-q', *pk])
 
 
-def build(png):
+def build(png, multi=False):
     from PIL import Image
-    name = 'SpectraLumenZX'
+    name = ('SpectraLumenZX-' + png.stem) if multi else 'SpectraLumenZX'
     tmp = pathlib.Path(tempfile.mkdtemp(prefix='slzx_'))
     ico = tmp / 'ZX.ico'
     im = Image.open(png).convert('RGBA')
@@ -49,10 +49,18 @@ def main():
         if n < 1 or n > len(ICONS):
             print('В папке icons только %d значк(а/ов): %s. Положите туда PNG № %d и запустите снова.' % (len(ICONS), ', '.join(p.name for p in ICONS), n)); return 1
         todo = [ICONS[n - 1]]
-    print('Ставлю pywebview, pyinstaller, pillow (нужен интернет)...')
-    pip('pywebview', 'pyinstaller', 'pillow')
+    missing = []
+    for mod, pkg in (('webview', 'pywebview'), ('PyInstaller', 'pyinstaller'), ('PIL', 'pillow')):
+        try:
+            __import__(mod)
+        except ImportError:
+            missing.append(pkg)
+    if missing:
+        print('Ставлю %s (нужен интернет)...' % ', '.join(missing))
+        pip(*missing)
+    multi = len(todo) > 1
     for p in todo:
-        build(p)
+        build(p, multi=multi)
     return 0
 
 

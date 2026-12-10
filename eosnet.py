@@ -570,6 +570,7 @@ NAT_CB_T = CFUNCTYPE(None, POINTER(EOS_P2P_OnQueryNATTypeCompleteInfo))
 
 def _bind_dll(eos):
     eos.EOS_EResult_ToString.argtypes = [EOS_EResult]; eos.EOS_EResult_ToString.restype = c_char_p
+    eos.EOS_EResult_IsOperationComplete.argtypes = [EOS_EResult]; eos.EOS_EResult_IsOperationComplete.restype = EOS_Bool
     eos.EOS_Initialize.argtypes = [POINTER(EOS_InitializeOptions)]; eos.EOS_Initialize.restype = EOS_EResult
     eos.EOS_Shutdown.argtypes = []; eos.EOS_Shutdown.restype = EOS_EResult
     eos.EOS_Platform_Create.argtypes = [POINTER(EOS_Platform_Options)]; eos.EOS_Platform_Create.restype = EOS_HPlatform
@@ -757,6 +758,10 @@ class EosHost:
         self._ws_seq = 0
         self._active_ws_id = 0
         self._room_seq = 0
+        self._hub_seq = 0
+        self._eos_inited = False
+        self._deferred_cmds = []
+        self._auth_refresh_at = 0.0
         self._stop_evt = threading.Event()
         self._ready_evt = threading.Event()
 
@@ -833,6 +838,13 @@ class EosHost:
     def start(self):
         with self._lock:
             if self._eos_thread and self._eos_thread.is_alive() and self._ws_port:
+                if not self.ready and self.err:
+                    self.err = ''
+                    self._ready_evt.clear()
+                    self._cmd_q.put(('retry_login', None))
+                    self._ready_evt.wait(12.0)
+                    if not self.ready and not self.err:
+                        self.err = 'Таймаут подключения к Epic Online Services'
                 return self.info()
             dll_p = _find_dll()
             creds = _load_creds()
@@ -852,11 +864,16 @@ class EosHost:
                 self._ws_thread = threading.Thread(target=self._run_ws, args=(ws_ready,), daemon=True)
                 self._ws_thread.start()
                 ws_ready.wait(5.0)
+            if not self._ws_port:
+                self.err = 'Не удалось запустить локальный WebSocket-мост EOS'
+                return self.info()
 
             if not self._eos_thread or not self._eos_thread.is_alive():
                 self._eos_thread = threading.Thread(target=self._run_eos, args=(dll_p, creds), daemon=True)
                 self._eos_thread.start()
                 self._ready_evt.wait(12.0)
+                if not self.ready and not self.err:
+                    self.err = 'Таймаут подключения к Epic Online Services'
 
             return self.info()
 
@@ -869,13 +886,28 @@ class EosHost:
     def shutdown(self):
         """Полная остановка при закрытии программы."""
         self._stop_evt.set()
-        if self._ws_loop and self._ws_server:
+        loop = self._ws_loop
+        srv = self._ws_server
+        if loop and not loop.is_closed():
+            def _close_ws():
+                for conn in (self._ws_conn, self._hub_ws_conn):
+                    if conn:
+                        conn.close()
+                self._ws_conn = None
+                self._hub_ws_conn = None
+                if srv:
+                    srv.close()
             try:
-                self._ws_loop.call_soon_threadsafe(self._ws_server.close)
+                loop.call_soon_threadsafe(_close_ws)
             except Exception:
                 pass
         if self._eos_thread and self._eos_thread.is_alive():
             self._eos_thread.join(timeout=2.0)
+        if self._ws_thread and self._ws_thread.is_alive():
+            self._ws_thread.join(timeout=2.0)
+        self._ws_port = 0
+        self._ws_server = None
+        self._ws_loop = None
         return {'ok': True}
 
     # ---------- Локальный WebSocket-сервер ----------
@@ -959,9 +991,14 @@ class EosHost:
             if old and old is not c:
                 old.close()
 
+            frag_buf = bytearray()
+            frag_op = 0
             while c.alive:
                 h = await reader.readexactly(2)
-                op, mask, ln = h[0] & 0x0F, h[1] & 0x80, h[1] & 0x7F
+                fin = h[0] & 0x80
+                op = h[0] & 0x0F
+                mask = h[1] & 0x80
+                ln = h[1] & 0x7F
                 if ln == 126:
                     ln = struct.unpack('>H', await reader.readexactly(2))[0]
                 elif ln == 127:
@@ -976,11 +1013,33 @@ class EosHost:
                 if op == 8:
                     break
                 if op == 9:
-                    writer.write(bytes([0x8A, len(pay)]) + pay); continue
-                if op == 1:
+                    p = bytes(pay[:125])
+                    writer.write(bytes([0x8A, len(p)]) + p)
+                    continue
+                if op == 10:
+                    continue
+                if op in (1, 2):
+                    frag_op = op
+                    frag_buf = pay
+                elif op == 0:
+                    if not frag_op:
+                        continue
+                    if len(frag_buf) + len(pay) > MAX_WS_MSG:
+                        break
+                    frag_buf.extend(pay)
+                else:
+                    continue
+                if not fin:
+                    continue
+                full_op, full_pay = frag_op, bytes(frag_buf)
+                frag_op = 0
+                frag_buf = bytearray()
+                if full_op == 1:
                     try:
-                        m = json.loads(pay.decode('utf-8'))
+                        m = json.loads(full_pay.decode('utf-8'))
                     except Exception:
+                        continue
+                    if not isinstance(m, dict):
                         continue
                     if is_hub:
                         self._on_hub_ws_msg(c, m)
@@ -1003,6 +1062,8 @@ class EosHost:
                         self._cmd_q.put(('ws_closed', {'_ws_id': c.ws_id}))
 
     def _on_hub_ws_msg(self, c, m):
+        if not isinstance(m, dict):
+            return
         op = m.get('op')
         if op == 'hb':
             c.send({'op': 'hb'})
@@ -1011,6 +1072,8 @@ class EosHost:
             self._cmd_q.put((op, m))
 
     def _on_ws_msg(self, c, m):
+        if not isinstance(m, dict):
+            return
         op = m.get('op')
         if op == 'hb':
             c.send({'op': 'hb'})
@@ -1047,6 +1110,13 @@ class EosHost:
         cid = self._cb_seq
         def wrapped(info_ptr):
             try:
+                if info_ptr and self.eos:
+                    rc = ctypes.cast(info_ptr, POINTER(c_int32)).contents.value
+                    if self.eos.EOS_EResult_IsOperationComplete(rc) == 0:
+                        return
+            except Exception:
+                pass
+            try:
                 fn(info_ptr)
             except Exception:
                 self.log('EOS cb:\n' + traceback.format_exc())
@@ -1064,16 +1134,24 @@ class EosHost:
 
             init_opt = EOS_InitializeOptions(ApiVersion=5, ProductName=b'SpectraLumenZX', ProductVersion=b'0.88')
             r = eos.EOS_Initialize(byref(init_opt))
-            if r not in (0, 12):  # EOS_Success or EOS_AlreadyConfigured
+            if r not in (0, 15):  # EOS_Success or EOS_AlreadyConfigured
                 self.err = 'EOS_Initialize: ' + self._rstr(r)
                 self._ready_evt.set()
                 return
+            self._eos_inited = True
 
             @LOG_CB_T
             def _on_log(msg_ptr):
-                m = msg_ptr.contents
-                if m.Level <= 200:
-                    self.log('EOS %s: %s' % (m.Category.decode('utf-8', 'replace'), m.Message.decode('utf-8', 'replace')))
+                try:
+                    if not msg_ptr:
+                        return
+                    m = msg_ptr.contents
+                    if m.Level <= 200:
+                        cat = m.Category.decode('utf-8', 'replace') if m.Category else ''
+                        msg = m.Message.decode('utf-8', 'replace') if m.Message else ''
+                        self.log('EOS %s: %s' % (cat, msg))
+                except Exception:
+                    pass
             self._cbs.append(_on_log)
             eos.EOS_Logging_SetCallback(_on_log)
             eos.EOS_Logging_SetLogLevel(0x7FFFFFFF, 200)
@@ -1113,6 +1191,9 @@ class EosHost:
                 eos.EOS_Platform_Tick(self.plat)
                 self._drain_cmds()
                 if self.ready:
+                    if self._auth_refresh_at and time.monotonic() >= self._auth_refresh_at:
+                        self._auth_refresh_at = 0.0
+                        self._do_connect_login(is_refresh=True)
                     if self.lobby_id:
                         self._drain_p2p()
                     else:
@@ -1139,6 +1220,8 @@ class EosHost:
             self._cleanup_eos()
 
     def _cleanup_eos(self):
+        self._room_seq += 1
+        self._hub_seq += 1
         try:
             if self.plat and self.eos:
                 need_tick = False
@@ -1165,14 +1248,38 @@ class EosHost:
                     except Exception:
                         pass
                 self._notif_ids.clear()
+                try:
+                    self.eos.EOS_Logging_SetCallback(LOG_CB_T(0))
+                except Exception:
+                    pass
                 self.eos.EOS_Platform_Release(self.plat)
                 self.plat = None
-                self.eos.EOS_Shutdown()
+            if self._eos_inited and self.eos:
+                try:
+                    self.eos.EOS_Logging_SetCallback(LOG_CB_T(0))
+                except Exception:
+                    pass
+                try:
+                    self.eos.EOS_Shutdown()
+                except Exception:
+                    pass
+                self._eos_inited = False
         except Exception:
             pass
+        finally:
+            self.ready = False
+            self.h_conn = None
+            self.h_lobby = None
+            self.h_p2p = None
+            self.local_puid = None
+            self.local_puid_str = ''
+            self._pending_cbs.clear()
+            self._cbs.clear()
 
     def _start_device_login(self):
         def on_dev(info_ptr):
+            if self._stop_evt.is_set():
+                return
             rc = info_ptr.contents.ResultCode
             if rc not in (0, 24):  # EOS_Success | EOS_DuplicateNotAllowed
                 self.err = 'EOS CreateDeviceId: ' + self._rstr(rc)
@@ -1186,25 +1293,29 @@ class EosHost:
 
     def _do_connect_login(self, is_refresh=False):
         def on_login(info_ptr):
+            if self._stop_evt.is_set():
+                return
             c = info_ptr.contents
             if c.ResultCode != 0 or not c.LocalUserId:
                 if not is_refresh:
                     self.err = 'EOS Login: ' + self._rstr(c.ResultCode)
                     self._ready_evt.set()
+                else:
+                    self.log('EOS auth refresh failed: ' + self._rstr(c.ResultCode) + ' (retry in 10s)')
+                    self._auth_refresh_at = time.monotonic() + 10.0
                 return
+            self._auth_refresh_at = 0.0
             self.local_puid = c.LocalUserId
             self.local_puid_str = self._puid_str(c.LocalUserId)
             if not is_refresh:
+                if self.ready:
+                    self._ready_evt.set()
+                    return
                 self.ready = True
                 self.err = ''
                 self._register_notifs()
                 self._query_nat()
                 self._ready_evt.set()
-                # Если JS уже прислал hello, пока шёл вход — отвечаем сразу
-                if self._ws_conn:
-                    self._send_ws({'op': 'hello', 'rooms': self._public_rooms(), 'v': 1})
-                    self._push_eos_info()
-                    self._start_search()
 
         cb = self._pin_cb(LOGIN_CB_T, on_login)
         creds = EOS_Connect_Credentials(ApiVersion=1, Token=None, Type=10)   # EOS_ECT_DEVICEID_ACCESS_TOKEN
@@ -1216,6 +1327,8 @@ class EosHost:
         # 1. Продление токена Connect до истечения (для долгих партий > 1 ч)
         @AUTH_EXP_CB_T
         def on_auth_exp(_info):
+            if self._stop_evt.is_set():
+                return
             self._do_connect_login(is_refresh=True)
         self._cbs.append(on_auth_exp)
         nid = self.eos.EOS_Connect_AddNotifyAuthExpiration(self.h_conn, byref(EOS_Connect_AddNotifyAuthExpirationOptions(ApiVersion=1)), None, on_auth_exp)
@@ -1224,6 +1337,8 @@ class EosHost:
         # 2. Статусы участников лобби (вошёл / вышел / пропал / закрыто)
         @MEMBER_STATUS_CB_T
         def on_member_status(info_ptr):
+            if self._stop_evt.is_set() or not info_ptr:
+                return
             c = info_ptr.contents
             lid = c.LobbyId.decode('utf-8', 'replace') if c.LobbyId else ''
             tp = self._puid_str(c.TargetUserId)
@@ -1269,6 +1384,8 @@ class EosHost:
         # 2b. Обновления атрибутов участников общего хаба (ники, статусы игр, сообщения чата)
         @MEMBER_UPDATE_CB_T
         def on_member_update(info_ptr):
+            if self._stop_evt.is_set() or not info_ptr:
+                return
             c = info_ptr.contents
             lid = c.LobbyId.decode('utf-8', 'replace') if c.LobbyId else ''
             if lid == HUB_LOBBY_ID:
@@ -1282,6 +1399,8 @@ class EosHost:
         # 3. Входящие P2P-запросы: принимаем, если совпадает SocketName текущей комнаты
         @P2P_REQ_CB_T
         def on_p2p_req(info_ptr):
+            if self._stop_evt.is_set() or not info_ptr:
+                return
             c = info_ptr.contents
             sname = c.SocketId.contents.SocketName.decode('ascii', 'ignore') if c.SocketId else ''
             if self.socket_name and sname == self.socket_name:
@@ -1297,6 +1416,8 @@ class EosHost:
         # 4. Установленное P2P-соединение (прямое или через ретранслятор Epic)
         @P2P_EST_CB_T
         def on_p2p_est(info_ptr):
+            if self._stop_evt.is_set() or not info_ptr:
+                return
             c = info_ptr.contents
             sname = c.SocketId.contents.SocketName.decode('ascii', 'ignore') if c.SocketId else ''
             if not self.socket_name or sname != self.socket_name:
@@ -1312,6 +1433,8 @@ class EosHost:
         # 5. Закрытие P2P-соединения (и передача причины сбоя в интерфейс)
         @P2P_CLS_CB_T
         def on_p2p_cls(info_ptr):
+            if self._stop_evt.is_set() or not info_ptr:
+                return
             c = info_ptr.contents
             sname = c.SocketId.contents.SocketName.decode('ascii', 'ignore') if c.SocketId else ''
             if not self.socket_name or sname != self.socket_name:
@@ -1330,6 +1453,8 @@ class EosHost:
 
     def _query_nat(self):
         def on_nat(info_ptr):
+            if self._stop_evt.is_set():
+                return
             if info_ptr.contents.ResultCode == 0:
                 self.nat_type = info_ptr.contents.NATType
                 self._push_eos_info()
@@ -1413,12 +1538,30 @@ class EosHost:
 
     def _drain_cmds(self):
         if not self.ready:
+            while True:
+                try:
+                    op, m = self._cmd_q.get_nowait()
+                except queue.Empty:
+                    break
+                if op == 'retry_login':
+                    if self.h_conn:
+                        self._start_device_login()
+                else:
+                    self._deferred_cmds.append((op, m))
             return
+        pending = []
+        if self._deferred_cmds:
+            pending.extend(self._deferred_cmds)
+            self._deferred_cmds.clear()
         while True:
             try:
-                op, m = self._cmd_q.get_nowait()
+                pending.append(self._cmd_q.get_nowait())
             except queue.Empty:
                 break
+        for op, m in pending:
+            if op == 'retry_login':
+                self._ready_evt.set()
+                continue
             ws_id = m.get('_ws_id') if isinstance(m, dict) else None
             if op == 'hello':
                 cur_c = self._ws_conn
@@ -1520,6 +1663,8 @@ class EosHost:
             ap = POINTER(EOS_Lobby_Attribute)()
             if self.eos.EOS_LobbyDetails_CopyAttributeByIndex(det, byref(EOS_LobbyDetails_CopyAttributeByIndexOptions(ApiVersion=1, AttrIndex=ai)), byref(ap)) == 0 and ap:
                 try:
+                    if not ap.contents.Data:
+                        continue
                     d = ap.contents.Data.contents
                     k = d.Key.decode('utf-8', 'replace').lower() if d.Key else ''
                     if d.ValueType == 3:
@@ -1579,6 +1724,11 @@ class EosHost:
         self.eos.EOS_LobbySearch_SetParameter(search, byref(EOS_LobbySearch_SetParameterOptions(ApiVersion=1, Parameter=pointer(ad), ComparisonOp=0)))
 
         def on_find(info_ptr):
+            if info_ptr and self.eos and self.eos.EOS_EResult_IsOperationComplete(info_ptr.contents.ResultCode) == 0:
+                return
+            if self._stop_evt.is_set():
+                self._search_busy = False
+                return
             try:
                 if info_ptr.contents.ResultCode == 0:
                     cnt = self.eos.EOS_LobbySearch_GetSearchResultCount(search, byref(EOS_LobbySearch_GetSearchResultCountOptions(ApiVersion=1)))
@@ -1601,7 +1751,7 @@ class EosHost:
             finally:
                 self.eos.EOS_LobbySearch_Release(search)
                 self._search_busy = False
-                if on_done:
+                if on_done and not self._stop_evt.is_set():
                     on_done()
 
         cb = self._pin_cb(FIND_LOBBY_CB_T, on_find)
@@ -1629,6 +1779,8 @@ class EosHost:
         max_m = max(2, min(8, int(m.get('max') or 2)))
 
         def on_created(info_ptr):
+            if self._stop_evt.is_set():
+                return
             c = info_ptr.contents
             if c.ResultCode != 0 or not c.LobbyId:
                 if seq == self._room_seq:
@@ -1660,6 +1812,8 @@ class EosHost:
                 self.eos.EOS_LobbyModification_AddAttribute(mod, byref(EOS_LobbyModification_AddAttributeOptions(ApiVersion=2, Attribute=pointer(ad), Visibility=0)))
 
             def on_updated(u_ptr):
+                if self._stop_evt.is_set():
+                    return
                 if seq != self._room_seq:
                     self._destroy_or_leave_id(lid, True)
                     return
@@ -1722,6 +1876,8 @@ class EosHost:
         lid = entry['lobby_id']
 
         def on_joined(info_ptr):
+            if self._stop_evt.is_set():
+                return
             c = info_ptr.contents
             if seq != self._room_seq:
                 if c.ResultCode == 0:
@@ -1837,6 +1993,7 @@ class EosHost:
             parts = [raw[i:i + MAX_P2P_CHUNK] for i in range(0, len(raw), MAX_P2P_CHUNK)]
             total = len(parts)
             if total > 255:
+                self.log('EOS P2P: message too large (%d bytes, %d parts > 255), dropped' % (len(raw), total))
                 return
             for idx, part in enumerate(parts):
                 pkt = struct.pack('>BHBB', 1, mid, idx, total) + part
@@ -1885,9 +2042,11 @@ class EosHost:
             raw = data[1:]
         elif tag == 1 and len(data) >= 5:
             _, mid, idx, total = struct.unpack('>BHBB', data[:5])
+            if total == 0 or not (0 <= idx < total):
+                return
             key = (puid_str, mid)
             slot = self._reasm.get(key)
-            if not slot:
+            if not slot or slot['total'] != total:
                 slot = {'parts': {}, 'total': total, 'ts': time.monotonic()}
                 self._reasm[key] = slot
             slot['parts'][idx] = data[5:]
@@ -1920,6 +2079,8 @@ class EosHost:
             ap = POINTER(EOS_Lobby_Attribute)()
             if self.eos.EOS_LobbyDetails_CopyMemberAttributeByIndex(det, byref(EOS_LobbyDetails_CopyMemberAttributeByIndexOptions(ApiVersion=1, TargetUserId=target_puid, AttrIndex=ai)), byref(ap)) == 0 and ap:
                 try:
+                    if not ap.contents.Data:
+                        continue
                     d = ap.contents.Data.contents
                     k = d.Key.decode('utf-8', 'replace').lower() if d.Key else ''
                     if d.ValueType == 3:
@@ -2000,13 +2161,25 @@ class EosHost:
         finally:
             self.eos.EOS_LobbyDetails_Release(det)
 
+    def _hub_leave_lobby_raw(self):
+        if self.local_puid and self.h_lobby and self.eos:
+            cb = self._pin_cb(LEAVE_LOBBY_CB_T, lambda _i: None)
+            self.eos.EOS_Lobby_LeaveLobby(self.h_lobby, byref(EOS_Lobby_LeaveLobbyOptions(ApiVersion=1, LocalUserId=self.local_puid, LobbyId=HUB_LOBBY_ID.encode('ascii'))), None, cb)
+
     def _hub_enter(self, retry_after_create=False):
         if self.hub_joining or self.hub_joined or not self.local_puid:
             return
         self.hub_joining = True
+        hseq = self._hub_seq
 
         def on_joined(info_ptr):
+            if self._stop_evt.is_set():
+                return
             rc = info_ptr.contents.ResultCode
+            if hseq != self._hub_seq:
+                if rc == 0:
+                    self._hub_leave_lobby_raw()
+                return
             if rc == 0:
                 self.hub_joining = False
                 self._hub_on_entered()
@@ -2017,7 +2190,13 @@ class EosHost:
                 return
             # Хаб ещё не создан — создаём общий хаб с авто-миграцией хоста (bDisableHostMigration=0)
             def on_created(c_ptr):
+                if self._stop_evt.is_set():
+                    return
                 crc = c_ptr.contents.ResultCode
+                if hseq != self._hub_seq:
+                    if crc == 0:
+                        self._hub_leave_lobby_raw()
+                    return
                 self.hub_joining = False
                 if crc == 0:
                     self._hub_on_entered()
@@ -2069,6 +2248,7 @@ class EosHost:
         self._hub_flush_attrs()
 
     def _hub_leave_eos(self):
+        self._hub_seq += 1
         was = self.hub_joined
         self.hub_joined = False
         self.hub_joining = False
@@ -2078,14 +2258,14 @@ class EosHost:
         self.hub_members.clear()
         self.hub_seen_msg.clear()
         if was and self.local_puid and self.h_lobby:
-            cb = self._pin_cb(LEAVE_LOBBY_CB_T, lambda _i: None)
-            self.eos.EOS_Lobby_LeaveLobby(self.h_lobby, byref(EOS_Lobby_LeaveLobbyOptions(ApiVersion=1, LocalUserId=self.local_puid, LobbyId=HUB_LOBBY_ID.encode('ascii'))), None, cb)
+            self._hub_leave_lobby_raw()
 
     def _hub_flush_attrs(self):
         if not self.hub_joined or self.hub_updating or not self.local_puid:
             return
         mod = EOS_HLobbyModification()
         if self.eos.EOS_Lobby_UpdateLobbyModification(self.h_lobby, byref(EOS_Lobby_UpdateLobbyModificationOptions(ApiVersion=1, LocalUserId=self.local_puid, LobbyId=HUB_LOBBY_ID.encode('ascii'))), byref(mod)) != 0:
+            self.hub_last_push = time.monotonic()
             return
         attrs = [
             ('nick', self.hub_nick or 'Игрок'),
@@ -2103,9 +2283,13 @@ class EosHost:
         self.hub_updating = True
         self.hub_attr_dirty = False
         self.hub_last_push = time.monotonic()
+        hseq = self._hub_seq
 
         def on_upd(_u_ptr):
-            self.hub_updating = False
+            if self._stop_evt.is_set():
+                return
+            if hseq == self._hub_seq:
+                self.hub_updating = False
 
         ucb = self._pin_cb(UPDATE_LOBBY_CB_T, on_upd)
         self.eos.EOS_Lobby_UpdateLobby(self.h_lobby, byref(EOS_Lobby_UpdateLobbyOptions(ApiVersion=1, LobbyModificationHandle=mod)), None, ucb)

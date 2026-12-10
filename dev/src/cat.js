@@ -20,22 +20,27 @@
   const sleep = ms => new Promise(r => setTimeout(r, ms));
   const mb = n => (n / 1048576).toFixed(1).replace('.', ',');
   // Запрос уходит в программу и считается там в фоне; пока он идёт, спрашиваем, сколько скачано.
-  async function call(w, a, b, c, d, onPart) {
+  async function call(w, a, b, c, d, onPart, tok) {
     const p = api();
     if (!p) return { ok: false, text: 'каталог работает только в самой программе' };
     try {
       const st = await p.cat({ w: w, a: a, b: b, c: c, d: d });
       if (!st || !st.job) return st;
-      for (let i = 0; ; i++) {
+      for (let i = 0; i < 600; i++) {
         await sleep(onPart ? 120 : i < 8 ? 120 : 300);
+        if (tok !== undefined && (tok !== loadTok || !isOpen())) return { ok: false, cancelled: true, text: 'отменено' };
         const s = await p.cat({ w: 'poll', a: st.job });
+        if (tok !== undefined && (tok !== loadTok || !isOpen())) return { ok: false, cancelled: true, text: 'отменено' };
         if (!s) continue;
         if (s.part && s.part.length && onPart) for (const x of s.part) onPart(x[0], x[1]);
         if (s.done) return s.r;
         if (s.ok === false) return s;
         const g = s.prog;
-        if (g && g.n && info) info.textContent = (g.t || 'Загрузка') + ': ' + mb(g.d) + ' из ' + mb(g.n) + ' МБ';
+        if (g && g.n && info && (tok === undefined || (tok === loadTok && isOpen()))) {
+          info.textContent = (g.t || 'Загрузка') + ': ' + mb(g.d) + ' из ' + mb(g.n) + ' МБ';
+        }
       }
+      return { ok: false, text: 'превышено время ожидания' };
     } catch (e) {
       return { ok: false, text: 'не получилось связаться с программой' };
     }
@@ -177,16 +182,17 @@
   }
 
   function isOpen() { return !!box && box.classList.contains('on'); }
-  function close() { if (box) box.classList.remove('on'); hidePeek(); loadTok++; pick2 = null; }
+  function close() { if (box) box.classList.remove('on'); if (grid) grid.classList.remove('loading'); clearTimeout(pumpT); hidePeek(); loadTok++; pick2 = null; }
 
   // ---------- режим «все релизы» (v2: индекс 16 702 игр) ----------
-  async function loadAllIndex() {
+  async function loadAllIndex(tok) {
     if (allData) return allData;
     info.textContent = 'Загружаю индекс всех релизов…';
     // 1) Пробуем прочитать из самой программы (локальный catall.json.gz — мгновенно)
     let j = null;
     if (api()) {
-      const r = await call('all_index');
+      const r = await call('all_index', undefined, undefined, undefined, undefined, undefined, tok);
+      if (r && r.cancelled) return null;
       if (r && r.ok && r.data && r.data.s) j = r.data;
     }
     // 2) Запасной путь (если программа ещё на старом exe или открыта в браузере): качаем компактный индекс (~480 КБ) напрямую
@@ -222,14 +228,15 @@
     if (busy) return;
     allRel = !allRel;
     allBtn.className = 'catAll' + (allRel ? ' on' : '');
-    loadTok++;
+    const tok = ++loadTok;
+    clearTimeout(pumpT);
     if (io) { io.disconnect(); io = null; }
     applyControls();
     if (allRel) {
       if (!allData && grid) grid.classList.add('loading');
       try {
         busy = true;
-        await loadAllIndex();
+        await loadAllIndex(tok);
         busy = false;
       } catch (e) {
         busy = false;
@@ -237,9 +244,10 @@
         allBtn.className = 'catAll';
         if (grid) grid.classList.remove('loading');
         applyControls();
-        info.textContent = 'Не получилось загрузить индекс всех релизов: ' + (e && e.message || 'нет связи');
+        if (tok === loadTok && isOpen()) info.textContent = 'Не получилось загрузить индекс всех релизов: ' + (e && e.message || 'нет связи');
         return;
       }
+      if (tok !== loadTok || !isOpen() || !allRel || !allData) { if (grid) grid.classList.remove('loading'); return; }
       renderTabs();
       const target = (cur && allSecs.some(s => s.name === cur && s.n > 0)) ? cur : (allSecs.find(s => s.n > 0)?.name || 'Russian');
       pickAll(target);
@@ -248,8 +256,9 @@
       if (!secs.length) {
         info.textContent = 'Читаю список разделов…';
         busy = true;
-        const r = await call('open');
+        const r = await call('open', undefined, undefined, undefined, undefined, undefined, tok);
         busy = false;
+        if (tok !== loadTok || !isOpen() || allRel) { if (grid) grid.classList.remove('loading'); return; }
         if (!r || !r.ok) {
           allRel = true;
           allBtn.className = 'catAll on';
@@ -258,8 +267,9 @@
           info.textContent = 'Не получилось открыть каталог: ' + ((r && r.text) || 'нет связи');
           return;
         }
-        secs = r.sections.map(s => ({ ...s, n: s.n + extraFor(s.name).length }));
+        secs = (Array.isArray(r.sections) ? r.sections : []).map(s => ({ ...s, n: s.n + extraFor(s.name).length }));
       }
+      if (tok !== loadTok || !isOpen() || allRel) { if (grid) grid.classList.remove('loading'); return; }
       renderTabs();
       const target = (cur && secs.some(s => s.name === cur && s.n > 0)) ? cur : (secs.find(s => s.n > 0)?.name || '');
       if (target) pick(target, true);
@@ -405,37 +415,42 @@
 
   async function playAll(r, btn, row) {
     if (busy) return;
+    const picker = pick2;
     busy = true; row.classList.add('wait'); btn.disabled = true;
     info.textContent = 'Загружаю ' + r.t + '…';
-    const res = await fetchAllEntry(r);
-    busy = false; row.classList.remove('wait'); btn.disabled = false;
+    let res;
+    try { res = await fetchAllEntry(r); }
+    finally { busy = false; row.classList.remove('wait'); btn.disabled = false; }
     if (!res || !res.ok) { info.textContent = 'Не загрузилось: ' + ((res && res.text) || 'нет связи'); return; }
     close();
+    if (picker) {
+      try { picker({ p: r.sec || cur, f: res.name || r.f, t: r.t || title(r), name: res.name || r.f, data: b64(res.data) }); } catch (e) { console.error(e); }
+      return;
+    }
     try { window.ZXApp.openFile(res.name, b64(res.data)); } catch (e) { console.error(e); }
   }
 
   async function downloadAll(r, btn, row) {
     if (busy) return;
     busy = true; row.classList.add('wait'); btn.disabled = true;
-    info.textContent = 'Скачиваю ' + r.f + '…';
-    const res = await fetchAllEntry(r);
-    busy = false; row.classList.remove('wait'); btn.disabled = false;
-    if (!res || !res.ok) { info.textContent = 'Не скачалось: ' + ((res && res.text) || 'нет связи'); return; }
-    const p = api();
-    if (p && p.cat_save) {
-      const sv = await p.cat_save(res.name, res.data);
-      if (sv && sv.ok) {
-        info.textContent = 'Сохранено: ' + sv.path;
-        try { if (window.ZXNetApi && ZXNetApi.toast) ZXNetApi.toast('Сохранено: ' + res.name); } catch (e) { }
-      } else if (sv && sv.cancel) {
-        updateAllStatus();
-      } else {
-        info.textContent = 'Не сохранилось: ' + ((sv && sv.text) || 'ошибка');
-      }
-      return;
-    }
-    // Запасной путь через браузерный download
     try {
+      info.textContent = 'Скачиваю ' + r.f + '…';
+      const res = await fetchAllEntry(r);
+      if (!res || !res.ok) { info.textContent = 'Не скачалось: ' + ((res && res.text) || 'нет связи'); return; }
+      const p = api();
+      if (p && p.cat_save) {
+        const sv = await p.cat_save(res.name, res.data);
+        if (sv && sv.ok) {
+          info.textContent = 'Сохранено: ' + sv.path;
+          try { if (window.ZXNetApi && ZXNetApi.toast) ZXNetApi.toast('Сохранено: ' + res.name); } catch (e) { }
+        } else if (sv && sv.cancel) {
+          updateAllStatus();
+        } else {
+          info.textContent = 'Не сохранилось: ' + ((sv && sv.text) || 'ошибка');
+        }
+        return;
+      }
+      // Запасной путь через браузерный download
       const bytes = b64(res.data);
       const url = URL.createObjectURL(new Blob([bytes], { type: 'application/zip' }));
       const a = document.createElement('a'); a.href = url; a.download = res.name;
@@ -444,6 +459,8 @@
       info.textContent = 'Скачано: ' + res.name;
     } catch (e) {
       info.textContent = 'Не получилось сохранить файл';
+    } finally {
+      busy = false; row.classList.remove('wait'); btn.disabled = false;
     }
   }
 
@@ -451,21 +468,31 @@
   let pick2 = null;
   async function open(opts) {
     pick2 = (opts && opts.pick) || null;
+    if (window.ZXApp && ZXApp.closePlus) ZXApp.closePlus();
     if (!box) build();
     box.classList.add('on');
     if (cacheBtn) cacheBtn.className = 'catAll' + (window.ZXApp && ZXApp.cfg.cacheData ? ' on' : '') + (allRel ? ' dim' : '');
     search.value = q;                  // поиск сохраняется между открытиями
     if (allRel) {
       if (allData) { renderTabs(); filterAll(); return; }
-      try { await loadAllIndex(); renderTabs(); pickAll(cur || 'Russian'); } catch (e) { info.textContent = 'Ошибка индекса: ' + (e && e.message || ''); }
+      const tok = ++loadTok;
+      try {
+        await loadAllIndex(tok);
+        if (tok !== loadTok || !isOpen() || !allRel || !allData) return;
+        renderTabs(); pickAll(cur || 'Russian');
+      } catch (e) {
+        if (tok === loadTok && isOpen()) info.textContent = 'Ошибка индекса: ' + (e && e.message || '');
+      }
       return;
     }
     if (secs.length) filter();
     if (!secs.length) {
+      const tok = ++loadTok;
       info.textContent = 'Читаю список разделов…';
-      const r = await call('open');
+      const r = await call('open', undefined, undefined, undefined, undefined, undefined, tok);
+      if (tok !== loadTok || !isOpen() || allRel) return;
       if (!r || !r.ok) { info.textContent = 'Не получилось открыть каталог: ' + ((r && r.text) || 'нет связи'); return; }
-      secs = r.sections.map(s => ({ ...s, n: s.n + extraFor(s.name).length }));
+      secs = (Array.isArray(r.sections) ? r.sections : []).map(s => ({ ...s, n: s.n + extraFor(s.name).length }));
       renderTabs();
       const first = secs.find(s => s.n > 0);
       if (first) pick(first.name); else info.textContent = 'В каталоге пока нет игр.';
@@ -501,23 +528,24 @@
     seen.clear(); flight = 0; if (io) io.disconnect(); hidePeek();
     info.textContent = 'Читаю список игр…';
     busy = true;
-    const r = await call('games', name, false);
+    const r = await call('games', name, false, undefined, undefined, undefined, tok);
     clearTimeout(dimT);
     busy = false;
-    if (tok !== loadTok) return;
+    if (tok !== loadTok) { if (grid) grid.classList.remove('loading'); return; }
     if (!r || !r.ok) {
       if (grid) grid.classList.remove('loading');
       info.textContent = 'Не получилось: ' + ((r && r.text) || 'нет связи');
       return;
     }
     icons = {};
-    games = r.games.map((g, pi) => ({ ...g, _pi: pi }));
+    const rGames = Array.isArray(r.games) ? r.games : [];
+    games = rGames.map((g, pi) => ({ ...g, _pi: pi }));
     const exList = extraFor(name);
     if (exList.length) {
       for (const ex of exList) games.push({ f: ex.f, p: ex.sec, t: ex.t, i: ex.ic ? 1 : 0, s: ex.s || 0, _pi: -1, _extra: ex });
       games.sort((a, b) => title(a).toLowerCase().localeCompare(title(b).toLowerCase()));
     }
-    total = (r.total || r.games.length) + exList.length;
+    total = (r.total || rGames.length) + exList.length;
     allBody = null;
     applyGridMode();
     grid.classList.remove('loading');
@@ -562,11 +590,11 @@
   }
 
   const CH = 12, PAR = 3;
-  let state = null, seen = new Set(), io = null, flight = 0, got = 0, byKey = {}, center = 0;
+  let state = null, seen = new Set(), io = null, flight = 0, got = 0, byKey = {}, center = 0, pumpErrs = 0, pumpT = 0;
 
   function setupBlocks(tok) {
     state = new Uint8Array(cards.length);    // 0 — нет, 1 — качается, 2 — готово
-    got = 0; flight = 0; seen.clear(); center = 0;
+    got = 0; flight = 0; seen.clear(); center = 0; pumpErrs = 0; clearTimeout(pumpT);
     for (let i = 0; i < games.length; i++) {
       const ex = games[i]._extra;
       if (!ex) continue;
@@ -616,13 +644,14 @@
   }
 
   function pump(tok) {
+    if (tok !== loadTok || !isOpen()) return;
     while (tok === loadTok && flight < PAR) {
       const ch = nextChunk();
       if (!ch.length) break;
       for (const i of ch) { state[i] = 1; cards[i].classList.add('ld'); }
       flight++;
       const pyIdx = ch.map(i => games[i]._pi).filter(pi => pi >= 0);
-      call('icons2', cur, pyIdx, null, false, (k, u) => put(tok, k, u)).then(r => {
+      call('icons2', cur, pyIdx, null, false, (k, u) => put(tok, k, u), tok).then(r => {
         if (tok !== loadTok) return;
         flight--;
         for (const i of ch) if (state[i] === 1) {
@@ -631,7 +660,13 @@
           else state[i] = 0;
         }
         status();
-        if (r && r.ok) pump(tok); else setTimeout(() => pump(tok), 2000);
+        if (r && r.ok) { pumpErrs = 0; pump(tok); }
+        else if (!r || !r.cancelled) {
+          if (++pumpErrs <= 4) {
+            clearTimeout(pumpT);
+            pumpT = setTimeout(() => { if (tok === loadTok && isOpen()) pump(tok); }, 2000 * Math.pow(2, pumpErrs - 1));
+          }
+        }
       });
     }
     status();
@@ -662,8 +697,9 @@
     }
     busy = true; card.classList.add('wait');
     info.textContent = 'Загружаю ' + title(g) + '…';
-    const r = await call('game', g.p || cur, g.f);
-    busy = false; card.classList.remove('wait');
+    let r;
+    try { r = await call('game', g.p || cur, g.f); }
+    finally { busy = false; card.classList.remove('wait'); }
     if (!r || !r.ok) { info.textContent = 'Не загрузилось: ' + ((r && r.text) || 'нет связи'); return; }
     close();
     try { window.ZXApp.openFile(r.name, b64(r.data)); } catch (e) { console.error(e); }

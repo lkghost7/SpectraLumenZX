@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """Автообновление Spectra Lumen ZX без перезапуска + отправка баг-репортов и пожеланий."""
-import gzip, hashlib, json, os, pathlib, platform, re, subprocess, sys, tempfile, time, urllib.error, urllib.request
+import gzip, hashlib, json, os, pathlib, platform, re, ssl, subprocess, sys, tempfile, time, urllib.error, urllib.request
 
 REPO = 'lkghost7/SpectraLumenZX'
 BRANCH = 'main'
@@ -64,13 +64,29 @@ def resolve_page(base_page, base_ver, appdir):
         try:
             d = json.loads(act.read_text(encoding='utf-8'))
             ver = str(d.get('version') or '').strip()
-            fn = str(d.get('file') or '').strip()
+            fn = os.path.basename(str(d.get('file') or '').strip())
+            if not ver or not fn or fn in ('.', '..'):
+                return pathlib.Path(base_page), base_ver
             p = upd / fn
-            if ver and fn and p.is_file() and p.stat().st_size > 200_000 and ver_gt(ver, base_ver):
+            if p.is_file() and p.stat().st_size > 200_000 and ver_gt(ver, base_ver):
                 return p, ver
         except Exception:
             pass
     return pathlib.Path(base_page), base_ver
+
+
+def _is_cert_error(e):
+    cur = e
+    for _ in range(5):
+        if isinstance(cur, ssl.SSLCertVerificationError):
+            return True
+        if isinstance(cur, ssl.SSLError) and 'CERTIFICATE_VERIFY_FAILED' in str(cur):
+            return True
+        nxt = getattr(cur, 'reason', None) or getattr(cur, '__cause__', None) or getattr(cur, '__context__', None)
+        if nxt is None or nxt is cur:
+            break
+        cur = nxt
+    return False
 
 
 def _http_get(url, timeout=15):
@@ -81,8 +97,14 @@ def _http_get(url, timeout=15):
         'Cache-Control': 'no-cache',
         'Pragma': 'no-cache',
     })
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
-        return resp.read()
+    try:
+        with urllib.request.urlopen(req, timeout=timeout, context=ssl.create_default_context()) as resp:
+            return resp.read()
+    except Exception as e:
+        if not _is_cert_error(e):
+            raise
+        with urllib.request.urlopen(req, timeout=timeout, context=ssl._create_unverified_context()) as resp:
+            return resp.read()
 
 
 def check(current_ver, exe_ver, appdir):
@@ -145,8 +167,10 @@ def apply_hot(base_page, active_page, appdir, exe_ver, frozen=False, exe_path=No
         return {'ok': False, 'text': 'Не указана версия в манифесте обновления.'}
 
     # Если требуется обновление самого .exe (редкий случай изменения run.py)
-    if ver_gt(min_exe, exe_ver) and frozen and exe_path and m.get('exe_url'):
-        return apply_exe(pathlib.Path(exe_path), m)
+    if ver_gt(min_exe, exe_ver):
+        if frozen and exe_path and m.get('exe_url'):
+            return apply_exe(pathlib.Path(exe_path), m)
+        return {'ok': False, 'text': f'Для версии {remote} требуется обновление SpectraLumenZX.exe (минимум {min_exe}). Скачайте новый exe вручную.'}
 
     # Формируем список кандидатов: сначала неизменяемый URL конкретного тега v<ver> (без рассинхрона CDN),
     # затем запасной URL ветки main.
@@ -161,8 +185,8 @@ def apply_hot(base_page, active_page, appdir, exe_ver, frozen=False, exe_path=No
             cands.append(u)
 
     want_sha = str(m.get('sha256') or '').strip().lower()
+    req_keys = ('template', 'core', 'app', 'cat', 'net')
     bundle = None
-    fallback_bundle = None
     last_err = ''
     for bu in cands:
         try:
@@ -171,27 +195,22 @@ def apply_hot(base_page, active_page, appdir, exe_ver, frozen=False, exe_path=No
             last_err = str(e)
             continue
         got_sha = hashlib.sha256(gz).hexdigest().lower()
+        if want_sha and got_sha != want_sha:
+            last_err = 'несовпадение SHA-256'
+            continue
         try:
             b = json.loads(gzip.decompress(gz).decode('utf-8'))
         except Exception as e:
             last_err = str(e)
             continue
-        if not isinstance(b, dict) or not b.get('template') or not b.get('app') or not b.get('net'):
+        if not isinstance(b, dict) or not all(isinstance(b.get(k), str) and b.get(k) for k in req_keys):
+            last_err = 'некорректный состав пакета'
             continue
-        if not want_sha or got_sha == want_sha:
-            bundle = b
-            break
-        # Если Fastly CDN уже отдал более свежий (или соседний) валидный бандл из нашего же репозитория — запоминаем как запасной
-        bver = str(b.get('version') or '').strip()
-        if bver and (bver == remote or ver_gt(bver, remote)):
-            fallback_bundle = b
+        bundle = b
+        break
 
     if bundle is None:
-        if fallback_bundle is not None:
-            bundle = fallback_bundle
-            remote = str(bundle.get('version') or remote).strip()
-        else:
-            return {'ok': False, 'text': 'Не удалось получить актуальный пакет обновления' + (f' ({last_err})' if last_err else '.') + ' Попробуйте через минуту.'}
+        return {'ok': False, 'text': 'Не удалось получить актуальный пакет обновления' + (f' ({last_err})' if last_err else '.') + ' Попробуйте через минуту.'}
 
     # Извлекаем тяжёлые статические блоки (ROM, темы, базы сетевых игр) из локального ZX.html
     src_html = None
@@ -225,6 +244,8 @@ def apply_hot(base_page, active_page, appdir, exe_ver, frozen=False, exe_path=No
         .replace('/*__CAT__*/', bundle['cat'], 1)
         .replace('/*__NET__*/', blocks['netdata'] + '\n' + bundle['net'], 1)
     )
+    if len(html) <= 200_000:
+        return {'ok': False, 'text': 'Собранный файл обновления повреждён (слишком малый размер).'}
 
     upd_dir = pathlib.Path(appdir) / 'updates'
     upd_dir.mkdir(parents=True, exist_ok=True)
@@ -263,6 +284,7 @@ def apply_exe(exe_path, manifest):
     """Тихое обновление самого SpectraLumenZX.exe (только если изменился Python-код)."""
     url = str(manifest.get('exe_url') or '').strip()
     remote = str(manifest.get('version') or '').strip()
+    want_sha = str(manifest.get('exe_sha256') or '').strip().lower()
     if not url or os.name != 'nt':
         return {'ok': False, 'text': 'Не удалось обновить exe автоматически.'}
     urls = []
@@ -275,9 +297,16 @@ def apply_exe(exe_path, manifest):
     for u in urls:
         try:
             d = _http_get(u, timeout=120)
-            if len(d) >= 500_000 and d.startswith(b'MZ'):
-                data = d
-                break
+            if len(d) < 500_000 or not d.startswith(b'MZ'):
+                last_err = 'некорректный exe-файл'
+                continue
+            if want_sha:
+                got_sha = hashlib.sha256(d).hexdigest().lower()
+                if got_sha != want_sha:
+                    last_err = 'несовпадение SHA-256 exe'
+                    continue
+            data = d
+            break
         except Exception as e:
             last_err = str(e)
     if not data:
@@ -285,25 +314,36 @@ def apply_exe(exe_path, manifest):
     new_exe = exe_path.with_name(exe_path.name + '.new')
     new_exe.write_bytes(data)
     bat = pathlib.Path(tempfile.gettempdir()) / f'slzx_upd_{os.getpid()}.cmd'
+    src_esc = str(new_exe).replace('%', '%%').replace('"', '').replace('\r', '').replace('\n', '')
+    dst_esc = str(exe_path).replace('%', '%%').replace('"', '').replace('\r', '').replace('\n', '')
     script = (
         '@echo off\r\n'
-        'setlocal\r\n'
+        'chcp 65001 >NUL\r\n'
+        'setlocal DisableDelayedExpansion\r\n'
         f'set "PID={os.getpid()}"\r\n'
-        f'set "DST={exe_path}"\r\n'
-        f'set "SRC={new_exe}"\r\n'
+        f'set "SRC={src_esc}"\r\n'
+        f'set "DST={dst_esc}"\r\n'
         'set /a TRIES=0\r\n'
         ':wait\r\n'
         'tasklist /FI "PID eq %PID%" 2>NUL | find /I "%PID%" >NUL\r\n'
         'if not errorlevel 1 (\r\n'
         '  set /a TRIES+=1\r\n'
-        '  if %TRIES% LSS 20 (timeout /t 1 /nobreak >NUL & goto wait)\r\n'
+        '  if %TRIES% LSS 30 (\r\n'
+        '    powershell -NoProfile -NonInteractive -WindowStyle Hidden -Command "Start-Sleep -Milliseconds 500" >NUL 2>&1\r\n'
+        '    if errorlevel 1 ping -n 2 127.0.0.1 >NUL\r\n'
+        '    goto wait\r\n'
+        '  )\r\n'
         ')\r\n'
         'set /a MTRIES=0\r\n'
         ':mv\r\n'
         'move /Y "%SRC%" "%DST%" >NUL 2>&1\r\n'
         'if exist "%SRC%" (\r\n'
         '  set /a MTRIES+=1\r\n'
-        '  if %MTRIES% LSS 20 (timeout /t 1 /nobreak >NUL & goto mv)\r\n'
+        '  if %MTRIES% LSS 30 (\r\n'
+        '    powershell -NoProfile -NonInteractive -WindowStyle Hidden -Command "Start-Sleep -Milliseconds 500" >NUL 2>&1\r\n'
+        '    if errorlevel 1 ping -n 2 127.0.0.1 >NUL\r\n'
+        '    goto mv\r\n'
+        '  )\r\n'
         ')\r\n'
         'set "_PYI_APPLICATION_HOME_DIR="\r\n'
         'set "_PYI_ARCHIVE_FILE="\r\n'
@@ -315,7 +355,7 @@ def apply_exe(exe_path, manifest):
         'start "" "%DST%"\r\n'
         'del "%~f0"\r\n'
     )
-    bat.write_text(script, encoding='cp1251', errors='replace')
+    bat.write_text(script, encoding='utf-8')
     # Очищаем переменные среды PyInstaller 6 (_PYI_*, _MEI*), иначе перезапущенный --onefile exe
     # пытается загрузить python3xx.dll из удалённой _MEI-папки старого процесса.
     clean_env = {
@@ -332,11 +372,12 @@ def apply_exe(exe_path, manifest):
             clean_env[pk] = os.pathsep.join(parts)
     # CREATE_NO_WINDOW (0x08000000) | CREATE_BREAKAWAY_FROM_JOB (0x01000000) | CREATE_NEW_PROCESS_GROUP (0x00000200)
     # Отцепляем cmd.exe от Job Object, иначе при закрытии окна Windows убьёт его до замены exe.
+    cmd = ['cmd.exe', '/d', '/c', 'call', str(bat)]
     try:
-        subprocess.Popen(['cmd.exe', '/c', str(bat)], env=clean_env,
+        subprocess.Popen(cmd, env=clean_env,
                          creationflags=0x08000000 | 0x01000000 | 0x00000200, close_fds=True)
     except OSError:
-        subprocess.Popen(['cmd.exe', '/c', str(bat)], env=clean_env,
+        subprocess.Popen(cmd, env=clean_env,
                          creationflags=0x08000000 | 0x00000200, close_fds=True)
     return {'ok': True, 'mode': 'exe', 'version': remote}
 

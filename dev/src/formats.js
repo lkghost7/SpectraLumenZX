@@ -4,8 +4,12 @@
 // wrap: 0 raw deflate, 2 zlib
 function inflate(src, wrap) {
   let pos = wrap === 2 ? 2 : 0, bitbuf = 0, bitcnt = 0;
-  let out = new Uint8Array(Math.max(65536, src.length * 4)), op = 0;
-  const need = n => { if (op + n > out.length) { const o = new Uint8Array(Math.max(out.length * 2, op + n)); o.set(out); out = o; } };
+  const MAX_OUT = 64 * 1024 * 1024;
+  let out = new Uint8Array(Math.min(MAX_OUT, Math.max(65536, src.length * 4))), op = 0;
+  const need = n => {
+    if (op + n > MAX_OUT) throw new Error('архив слишком большой');
+    if (op + n > out.length) { const o = new Uint8Array(Math.min(MAX_OUT, Math.max(out.length * 2, op + n))); o.set(out.subarray(0, op)); out = o; }
+  };
   const bits = n => {
     while (bitcnt < n) { if (pos >= src.length) throw new Error('архив повреждён'); bitbuf |= src[pos++] << bitcnt; bitcnt += 8; }
     const v = bitbuf & ((1 << n) - 1); bitbuf >>>= n; bitcnt -= n; return v;
@@ -22,7 +26,11 @@ function inflate(src, wrap) {
     let code = 0, first = 0, index = 0;
     for (let len = 1; len <= 15; len++) {
       code |= bits(1); const c = h.count[len];
-      if (code - c < first) return h.symbol[index + (code - first)];
+      if (code - c < first) {
+        const idx = index + (code - first);
+        if (idx < 0 || idx >= h.symbol.length) throw new Error('архив повреждён');
+        return h.symbol[idx];
+      }
       index += c; first += c; first <<= 1; code <<= 1;
     }
     throw new Error('архив повреждён');
@@ -36,7 +44,11 @@ function inflate(src, wrap) {
     last = bits(1); const type = bits(2);
     if (type === 0) {
       bitbuf = 0; bitcnt = 0;
-      const len = src[pos] | (src[pos + 1] << 8); pos += 4;
+      if (pos + 4 > src.length) throw new Error('архив повреждён');
+      const len = src[pos] | (src[pos + 1] << 8), nlen = src[pos + 2] | (src[pos + 3] << 8);
+      if ((len ^ nlen) !== 0xFFFF) throw new Error('архив повреждён');
+      pos += 4;
+      if (pos + len > src.length) throw new Error('архив повреждён');
       need(len); out.set(src.subarray(pos, pos + len), op); op += len; pos += len;
       continue;
     }
@@ -59,7 +71,11 @@ function inflate(src, wrap) {
         if (s < 16) lens[i++] = s;
         else {
           let v = 0, rep;
-          if (s === 16) { v = lens[i - 1]; rep = 3 + bits(2); } else if (s === 17) rep = 3 + bits(3); else rep = 11 + bits(7);
+          if (s === 16) { if (i === 0) throw new Error('архив повреждён'); v = lens[i - 1]; rep = 3 + bits(2); }
+          else if (s === 17) rep = 3 + bits(3);
+          else if (s === 18) rep = 11 + bits(7);
+          else throw new Error('архив повреждён');
+          if (i + rep > nl + nd) throw new Error('архив повреждён');
           while (rep--) lens[i++] = v;
         }
       }
@@ -67,11 +83,16 @@ function inflate(src, wrap) {
     } else throw new Error('архив повреждён');
     for (;;) {
       let s = decode(hl);
+      if (s === undefined) throw new Error('архив повреждён');
       if (s < 256) { need(1); out[op++] = s; continue; }
       if (s === 256) break;
       s -= 257;
-      const len = LB[s] + bits(LE[s]); const ds = decode(hd); const dist = DB[ds] + bits(DX[ds]);
-      if (dist > op) throw new Error('архив повреждён');
+      if (s < 0 || s >= 29) throw new Error('архив повреждён');
+      const len = LB[s] + bits(LE[s]);
+      const ds = decode(hd);
+      if (ds === undefined || ds >= 30) throw new Error('архив повреждён');
+      const dist = DB[ds] + bits(DX[ds]);
+      if (dist <= 0 || dist > op) throw new Error('архив повреждён');
       need(len);
       for (let k = 0; k < len; k++) { out[op] = out[op - dist]; op++; }
     }
@@ -89,11 +110,14 @@ function zipList(d) {
     if (D(p) !== 0x02014B50) break;
     const flags = W(p + 8), method = W(p + 10), csize = D(p + 20), usize = D(p + 24), nl = W(p + 28), xl = W(p + 30), cl = W(p + 32), lo = D(p + 42);
     const nb = d.subarray(p + 46, p + 46 + nl); let name;
-    try { name = new TextDecoder((flags & 0x800) ? 'utf-8' : 'ibm866').decode(nb); } catch (x) { name = String.fromCharCode.apply(null, nb); }
+    try { name = new TextDecoder((flags & 0x800) ? 'utf-8' : 'ibm866').decode(nb); } catch (x) { name = ''; for (let i = 0; i < nb.length; i++) name += String.fromCharCode(nb[i]); }
     p += 46 + nl + xl + cl;
     if (name.endsWith('/')) continue;
     out.push({ name, size: usize, read: () => {
-      const ds = lo + 30 + W(lo + 26) + W(lo + 28), c = d.subarray(ds, ds + csize);
+      if (lo + 30 > d.length || D(lo) !== 0x04034B50) throw new Error('архив повреждён');
+      const ds = lo + 30 + W(lo + 26) + W(lo + 28);
+      if (ds > d.length || ds + csize > d.length) throw new Error('архив повреждён');
+      const c = d.subarray(ds, ds + csize);
       if (method === 0) return c.slice();
       if (method === 8) return inflate(c, 0).slice();
       throw new Error('неподдерживаемый метод сжатия ZIP (' + method + ')');
@@ -104,6 +128,7 @@ function zipList(d) {
 
 // ---- snapshots → {model, cpu, border, p7ffd, pages[8], ay} ----
 function snapZ80(d) {
+  if (d.length < 30) throw new Error('повреждённый Z80');
   const W = a => d[a] | (d[a + 1] << 8);
   let f12 = d[12]; if (f12 === 255) f12 = 1;
   const cpu = {
@@ -113,10 +138,10 @@ function snapZ80(d) {
   };
   const s = { model: 48, cpu, border: (f12 >> 1) & 7, p7ffd: 0, pages: [] };
   const unrle = (src, a, end, len) => {
-    const o = new Uint8Array(len); let p = 0;
-    while (a < end && p < len) {
-      if (d[a] === 0xED && d[a + 1] === 0xED && a + 3 < end + 0) { let n = d[a + 2]; const v = d[a + 3]; a += 4; while (n-- && p < len) o[p++] = v; }
-      else o[p++] = d[a++];
+    const o = new Uint8Array(len), lim = Math.min(end, src.length); let p = 0;
+    while (a < lim && p < len) {
+      if (src[a] === 0xED && src[a + 1] === 0xED && a + 3 < lim) { let n = src[a + 2]; const v = src[a + 3]; a += 4; while (n-- && p < len) o[p++] = v; }
+      else o[p++] = src[a++];
     }
     return o;
   };
@@ -126,6 +151,7 @@ function snapZ80(d) {
     s.pages[5] = m.subarray(0, 16384); s.pages[2] = m.subarray(16384, 32768); s.pages[0] = m.subarray(32768);
     return s;
   }
+  if (d.length < 34) throw new Error('повреждённый Z80');
   const xl = W(30); cpu.pc = W(32);
   const hw = d[34];
   const is128 = xl === 23 ? hw >= 3 : hw >= 4;
@@ -136,12 +162,24 @@ function snapZ80(d) {
   while (a + 3 <= d.length) {
     const len = W(a), pg = d[a + 2]; a += 3;
     if (len === 0) {   // end of memory; an SLT file continues with level data
-      if (d[a] === 0x53 && d[a + 1] === 0x4C && d[a + 2] === 0x54) {
+      if (a + 3 <= d.length && d[a] === 0x53 && d[a + 1] === 0x4C && d[a + 2] === 0x54) {
         a += 3; const tab = [];
-        for (;;) { const ty = W(a), lv = W(a + 2), ln = (d[a + 4] | (d[a + 5] << 8) | (d[a + 6] << 16) | (d[a + 7] << 24)) >>> 0; a += 8; if (ty === 0 || a > d.length) break; tab.push([ty, lv, ln]); }
+        for (;;) { if (a + 8 > d.length) break; const ty = W(a), lv = W(a + 2), ln = (d[a + 4] | (d[a + 5] << 8) | (d[a + 6] << 16) | (d[a + 7] << 24)) >>> 0; a += 8; if (ty === 0) break; tab.push([ty, lv, ln]); }
         s.slt = {};
+        const MAX_SLT = 1024 * 1024;
         for (const [ty, lv, ln] of tab) {
-          if (ty === 1) { const o = []; for (let q = a; q < a + ln;) { if (d[q] === 0xED && d[q + 1] === 0xED && q + 3 < a + ln) { for (let n = d[q + 2]; n--;) o.push(d[q + 3]); q += 4; } else o.push(d[q++]); } s.slt[lv] = Uint8Array.from(o); }
+          const end = Math.min(d.length, a + ln);
+          if (ty === 1 && a < end) {
+            const o = [];
+            for (let q = a; q < end && o.length < MAX_SLT;) {
+              if (d[q] === 0xED && d[q + 1] === 0xED && q + 3 < end) {
+                let n = d[q + 2]; const v = d[q + 3]; q += 4;
+                while (n-- && o.length < MAX_SLT) o.push(v);
+              } else o.push(d[q++]);
+            }
+            s.slt[lv] = Uint8Array.from(o);
+          }
+          if (a + ln > d.length) break;
           a += ln;
         }
       }
@@ -178,24 +216,26 @@ function snapSNA(d) {
   return s;
 }
 function snapSZX(d) {
+  if (d.length < 8) throw new Error('повреждённый SZX');
   const W = a => d[a] | (d[a + 1] << 8), D = a => (d[a] | (d[a + 1] << 8) | (d[a + 2] << 16) | (d[a + 3] << 24)) >>> 0;
   const s = { model: d[6] >= 2 ? 128 : 48, cpu: {}, border: 7, p7ffd: 0, pages: [] };
   let a = 8;
   while (a + 8 <= d.length) {
     const id = String.fromCharCode(d[a], d[a + 1], d[a + 2], d[a + 3]), sz = D(a + 4), b = a + 8;
-    if (id === 'Z80R') {
+    if (b + sz > d.length) break;
+    if (id === 'Z80R' && sz >= 29) {
       s.cpu = {
         f: d[b], a: d[b + 1], c: d[b + 2], b: d[b + 3], e: d[b + 4], d: d[b + 5], l: d[b + 6], h: d[b + 7],
         f_: d[b + 8], a_: d[b + 9], c_: d[b + 10], b_: d[b + 11], e_: d[b + 12], d_: d[b + 13], l_: d[b + 14], h_: d[b + 15],
         ix: W(b + 16), iy: W(b + 18), sp: W(b + 20), pc: W(b + 22), i: d[b + 24], r: d[b + 25], iff1: d[b + 26] ? 1 : 0, iff2: d[b + 27] ? 1 : 0, im: d[b + 28] & 3,
         halted: (sz > 34 && (d[b + 34] & 2)) ? 1 : 0
       };
-    } else if (id === 'SPCR') { s.border = d[b] & 7; s.p7ffd = d[b + 1]; }
-    else if (id === 'RAMP') {
+    } else if (id === 'SPCR' && sz >= 2) { s.border = d[b] & 7; s.p7ffd = d[b + 1]; }
+    else if (id === 'RAMP' && sz >= 3) {
       const pg = d[b + 2]; let data = d.subarray(b + 3, b + sz);
       if (W(b) & 1) data = inflate(data, 2);
-      if (pg < 8) s.pages[pg] = data.slice(0, 16384);
-    } else if (id === 'AY\0\0') s.ay = { sel: d[b + 1], regs: Array.from(d.subarray(b + 2, b + 18)) };
+      if (pg >= 0 && pg < 8) s.pages[pg] = data.slice(0, 16384);
+    } else if (id === 'AY\0\0' && sz >= 18) s.ay = { sel: d[b + 1], regs: Array.from(d.subarray(b + 2, b + 18)) };
     a = b + sz;
   }
   return s;

@@ -3,7 +3,7 @@
 1) pywebview (окно без системной рамки, как у macOS);  2) если его нет и поставить не вышло — Edge/Chrome в режиме приложения;
 3) иначе обычный браузер.  Ключи:  run.py [игра]  --frame (обычная рамка Windows)  --browser (сразу Edge/Chrome)
 """
-import base64, json, os, pathlib, shutil, socket, subprocess, sys, threading, traceback, webbrowser
+import base64, json, os, pathlib, shutil, socket, subprocess, sys, threading, time, traceback, webbrowser
 import catalog          # каталог игр (PyInstaller кладёт его в exe вместе с run.py)
 import netrelay         # свой сервер для сетевой игры «По IP»
 import eosnet           # транспорт Epic Online Services (лобби + P2P/ретрансляторы)
@@ -91,18 +91,19 @@ def fault_log(on):
     global _fault_file
     try:
         import faulthandler
-        if on and not _fault_file:
-            try:
-                if CRASH.is_file() and CRASH.stat().st_size > 2 * 1024 * 1024:     # больше 2 МБ — старое в crash.old.log
-                    CRASH.replace(CRASH.with_name('crash.old.log'))
-            except OSError:
-                pass
-            _fault_file = open(CRASH, 'a', encoding='utf-8')     # держим открытым: пишется при аварийном падении
-            faulthandler.enable(_fault_file)
-        elif not on and _fault_file:
-            faulthandler.disable()
-            _fault_file.close()
-            _fault_file = None
+        with _crash_lock:
+            if on and not _fault_file:
+                try:
+                    if CRASH.is_file() and CRASH.stat().st_size > 2 * 1024 * 1024:     # больше 2 МБ — старое в crash.old.log
+                        CRASH.replace(CRASH.with_name('crash.old.log'))
+                except OSError:
+                    pass
+                _fault_file = open(CRASH, 'a', encoding='utf-8')     # держим открытым: пишется при аварийном падении
+                faulthandler.enable(_fault_file)
+            elif not on and _fault_file:
+                faulthandler.disable()
+                _fault_file.close()
+                _fault_file = None
     except Exception:
         pass
 
@@ -205,8 +206,7 @@ def assoc_do(action):
                     pass
         if action in ('on', 'off'):
             try:
-                import ctypes
-                ctypes.windll.shell32.SHChangeNotify(0x08000000, 0, None, None)   # обновить проводник
+                _win_shell32().SHChangeNotify(0x08000000, 0, None, None)   # обновить проводник
                 # Windows держит значки в своём кэше и показывает старые — просим его обновиться
                 subprocess.Popen(['ie4uinit.exe', '-show'], creationflags=0x08000000)
             except Exception:
@@ -222,21 +222,23 @@ def assoc_do(action):
 
 CAT = None          # каталог игр, создаётся при первом обращении
 _TMP_CAT = None
+_cat_lock = threading.RLock()
 
 
 def cat_dir():
     """Кэш каталога (список, картинки, скачанные игры): галочка включена — data/cat рядом с программой,
     выключена — временная папка, которая удаляется при выходе."""
     global _TMP_CAT
-    if OPTS['cache']:
-        d = HERE / 'data' / 'cat'
-        d.mkdir(parents=True, exist_ok=True)
-        return d
-    if _TMP_CAT is None:
-        import atexit, tempfile
-        _TMP_CAT = pathlib.Path(tempfile.mkdtemp(prefix='SpectraLumenZX-cat-'))
-        atexit.register(shutil.rmtree, str(_TMP_CAT), True)
-    return _TMP_CAT
+    with _cat_lock:
+        if OPTS['cache']:
+            d = HERE / 'data' / 'cat'
+            d.mkdir(parents=True, exist_ok=True)
+            return d
+        if _TMP_CAT is None:
+            import atexit, tempfile
+            _TMP_CAT = pathlib.Path(tempfile.mkdtemp(prefix='SpectraLumenZX-cat-'))
+            atexit.register(shutil.rmtree, str(_TMP_CAT), True)
+        return _TMP_CAT
 
 
 def webview_dir():
@@ -255,6 +257,139 @@ NETHOST = netrelay.Host(log)      # сервер «По IP»; при выход�
 EOSHOST = eosnet.EosHost(log)     # транспорт Epic Online Services (лобби + P2P)
 JOBS = {}           # фоновые задания каталога
 JOB_N = 0
+_jobs_lock = threading.Lock()
+_cleanup_lock = threading.Lock()
+_cleaned = False
+
+# ---- 64-bit safe Win32 DLL bindings (инициализируются один раз) ----
+_win_lock = threading.Lock()
+_U32 = None
+_S32 = None
+_K32 = None
+_WNDENUMPROC = None
+
+
+def _win_user32():
+    global _U32, _WNDENUMPROC
+    if _U32 is not None:
+        return _U32
+    with _win_lock:
+        if _U32 is not None:
+            return _U32
+        import ctypes
+        from ctypes import wintypes
+        u = ctypes.WinDLL('user32')
+        _WNDENUMPROC = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+        u.EnumWindows.argtypes = [_WNDENUMPROC, wintypes.LPARAM]
+        u.EnumWindows.restype = wintypes.BOOL
+        u.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
+        u.GetWindowThreadProcessId.restype = wintypes.DWORD
+        u.GetWindowTextLengthW.argtypes = [wintypes.HWND]
+        u.GetWindowTextLengthW.restype = ctypes.c_int
+        u.GetWindowTextW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
+        u.GetWindowTextW.restype = ctypes.c_int
+        u.IsWindowVisible.argtypes = [wintypes.HWND]
+        u.IsWindowVisible.restype = wintypes.BOOL
+        u.IsWindow.argtypes = [wintypes.HWND]
+        u.IsWindow.restype = wintypes.BOOL
+        u.SendMessageTimeoutW.argtypes = [
+            wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM,
+            wintypes.UINT, wintypes.UINT, ctypes.POINTER(ctypes.c_size_t),
+        ]
+        u.SendMessageTimeoutW.restype = ctypes.c_ssize_t
+        u.SendMessageW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
+        u.SendMessageW.restype = ctypes.c_ssize_t
+        u.LoadImageW.argtypes = [
+            wintypes.HINSTANCE, wintypes.LPCWSTR, wintypes.UINT,
+            ctypes.c_int, ctypes.c_int, wintypes.UINT,
+        ]
+        u.LoadImageW.restype = wintypes.HANDLE
+        u.FindWindowW.argtypes = [wintypes.LPCWSTR, wintypes.LPCWSTR]
+        u.FindWindowW.restype = wintypes.HWND
+        u.ShowWindow.argtypes = [wintypes.HWND, ctypes.c_int]
+        u.ShowWindow.restype = wintypes.BOOL
+        u.SetForegroundWindow.argtypes = [wintypes.HWND]
+        u.SetForegroundWindow.restype = wintypes.BOOL
+        u.DestroyIcon.argtypes = [wintypes.HICON]
+        u.DestroyIcon.restype = wintypes.BOOL
+        u.GetSystemMetrics.argtypes = [ctypes.c_int]
+        u.GetSystemMetrics.restype = ctypes.c_int
+        _U32 = u
+        return _U32
+
+
+def _win_shell32():
+    global _S32
+    if _S32 is not None:
+        return _S32
+    with _win_lock:
+        if _S32 is not None:
+            return _S32
+        import ctypes
+        from ctypes import wintypes
+        s = ctypes.WinDLL('shell32')
+        s.SHChangeNotify.argtypes = [wintypes.LONG, wintypes.UINT, ctypes.c_void_p, ctypes.c_void_p]
+        s.SHChangeNotify.restype = None
+        s.SetCurrentProcessExplicitAppUserModelID.argtypes = [wintypes.LPCWSTR]
+        s.SetCurrentProcessExplicitAppUserModelID.restype = ctypes.c_long
+        _S32 = s
+        return _S32
+
+
+def _win_kernel32():
+    global _K32
+    if _K32 is not None:
+        return _K32
+    with _win_lock:
+        if _K32 is not None:
+            return _K32
+        import ctypes
+        from ctypes import wintypes
+        k = ctypes.WinDLL('kernel32', use_last_error=True)
+        k.GetCurrentProcess.argtypes = []
+        k.GetCurrentProcess.restype = wintypes.HANDLE
+        k.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+        k.OpenProcess.restype = wintypes.HANDLE
+        k.GetProcessTimes.argtypes = [
+            wintypes.HANDLE,
+            ctypes.POINTER(wintypes.FILETIME),
+            ctypes.POINTER(wintypes.FILETIME),
+            ctypes.POINTER(wintypes.FILETIME),
+            ctypes.POINTER(wintypes.FILETIME),
+        ]
+        k.GetProcessTimes.restype = wintypes.BOOL
+        k.CloseHandle.argtypes = [wintypes.HANDLE]
+        k.CloseHandle.restype = wintypes.BOOL
+        _K32 = k
+        return _K32
+
+
+def _proc_ctime(pid=None):
+    """Возвращает 64-битное время создания процесса Windows (FILETIME) для защиты от переиспользования PID."""
+    if os.name != 'nt':
+        return 0
+    try:
+        import ctypes
+        from ctypes import wintypes
+        k = _win_kernel32()
+        ct, et, kt, ut = wintypes.FILETIME(), wintypes.FILETIME(), wintypes.FILETIME(), wintypes.FILETIME()
+        if pid is None:
+            if k.GetProcessTimes(k.GetCurrentProcess(), ctypes.byref(ct), ctypes.byref(et), ctypes.byref(kt), ctypes.byref(ut)):
+                return (int(ct.dwHighDateTime) << 32) | int(ct.dwLowDateTime)
+            return 0
+        h = k.OpenProcess(0x1000, False, int(pid))   # PROCESS_QUERY_LIMITED_INFORMATION
+        if not h:
+            h = k.OpenProcess(0x0400, False, int(pid))   # PROCESS_QUERY_INFORMATION
+        if not h:
+            return 0
+        try:
+            if k.GetProcessTimes(h, ctypes.byref(ct), ctypes.byref(et), ctypes.byref(kt), ctypes.byref(ut)):
+                return (int(ct.dwHighDateTime) << 32) | int(ct.dwLowDateTime)
+        finally:
+            k.CloseHandle(h)
+    except Exception:
+        pass
+    return 0
 
 
 # Одна копия программы: вторая передаёт ей файл и закрывается.
@@ -278,7 +413,7 @@ def _write_instance():
     try:
         APPDIR.mkdir(parents=True, exist_ok=True)
         INSTANCE_FILE.write_text(json.dumps({
-            'pid': os.getpid(), 'ppid': os.getppid(), 'exe': _my_exe(), 'frozen': FROZEN
+            'pid': os.getpid(), 'ppid': os.getppid(), 'exe': _my_exe(), 'frozen': FROZEN, 'ctime': _proc_ctime()
         }), encoding='utf-8')
     except OSError:
         pass
@@ -364,10 +499,9 @@ def _find_own_hwnd():
     try:
         import ctypes
         from ctypes import wintypes
-        u = ctypes.windll.user32
+        u = _win_user32()
         my_pid = os.getpid()
         found = [None]
-        WNDENUMPROC = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
 
         def cb(hwnd, _):
             pid = wintypes.DWORD(0)
@@ -382,7 +516,7 @@ def _find_own_hwnd():
                         return False
             return True
 
-        u.EnumWindows(WNDENUMPROC(cb), 0)
+        u.EnumWindows(_WNDENUMPROC(cb), 0)
         return found[0]
     except Exception:
         return None
@@ -392,18 +526,21 @@ def _is_window_healthy(win):
     """Проверяем, что текущее окно видимо, отвечает Windows и живой WebView2 отвечает JS."""
     if _CLOSING.is_set():
         return False
+    hwnd = None
+    win_alive = False
+    u = None
     if os.name == 'nt':
         try:
             import ctypes
-            from ctypes import wintypes
-            u = ctypes.windll.user32
+            u = _win_user32()
             hwnd = _find_own_hwnd()
-            if not hwnd or not u.IsWindowVisible(hwnd):
+            if not hwnd or not u.IsWindow(hwnd) or not u.IsWindowVisible(hwnd):
                 return False
             res = ctypes.c_size_t(0)
-            ok = u.SendMessageTimeoutW(wintypes.HWND(hwnd), 0, 0, 0, 0x0002, 500, ctypes.byref(res))
+            ok = u.SendMessageTimeoutW(hwnd, 0, 0, 0, 0x0002, 2000, ctypes.byref(res))
             if not ok:
                 return False
+            win_alive = True
         except Exception:
             return False
     ev = threading.Event()
@@ -418,8 +555,17 @@ def _is_window_healthy(win):
         ev.set()
 
     threading.Thread(target=probe, daemon=True).start()
-    ev.wait(0.6)
-    return ok_js[0]
+    finished = ev.wait(2.0)
+    if ok_js[0]:
+        return True
+    # Если окно Windows живо и ответило на SendMessageTimeoutW, а evaluate_js лишь зависло по таймауту
+    # (например, открыт модальный диалог сохранения файла) — считаем копию живой.
+    if not finished and win_alive and u is not None and hwnd:
+        try:
+            return bool(u.IsWindow(hwnd))
+        except Exception:
+            return True
+    return False
 
 
 def _profile_locked():
@@ -526,10 +672,12 @@ def cleanup_stale_instances():
         if FROZEN:
             target_names.add(os.path.basename(sys.executable).lower())
         rec_pid = None
+        rec_ctime = 0
         try:
             if INSTANCE_FILE.is_file():
                 d = json.loads(INSTANCE_FILE.read_text(encoding='utf-8'))
                 rec_pid = int(d.get('pid') or 0)
+                rec_ctime = int(d.get('ctime') or 0)
         except Exception:
             pass
 
@@ -537,7 +685,14 @@ def cleanup_stale_instances():
         for pid, (_, name) in procs.items():
             if pid in keep:
                 continue
-            if name in target_names or (pid == rec_pid and ('spectralumen' in name or name in ('python.exe', 'pythonw.exe'))):
+            pid_match = False
+            if pid == rec_pid and ('spectralumen' in name or name in ('python.exe', 'pythonw.exe')):
+                if rec_ctime:
+                    actual_ctime = _proc_ctime(pid)
+                    pid_match = bool(actual_ctime and actual_ctime == rec_ctime)
+                else:
+                    pid_match = True
+            if name in target_names or pid_match:
                 roots.append(pid)
 
         # Собираем всё дерево потомков (включая msedgewebview2.exe) — сначала потомки, потом корни
@@ -608,15 +763,13 @@ def raise_window():
     if os.name != 'nt':
         return
     try:
-        import ctypes
-        u = ctypes.windll.user32
+        u = _win_user32()
         h = _find_own_hwnd()
         if not h:
-            u.FindWindowW.restype = ctypes.c_void_p
             h = u.FindWindowW(None, 'Spectra Lumen ZX')
         if h:
-            u.ShowWindow(ctypes.c_void_p(h), 9)          # SW_RESTORE
-            u.SetForegroundWindow(ctypes.c_void_p(h))
+            u.ShowWindow(h, 9)          # SW_RESTORE
+            u.SetForegroundWindow(h)
     except Exception:
         pass
 
@@ -650,8 +803,8 @@ def serve(win):
                 c, _ = srv.accept()
                 c.settimeout(2)
                 data = b''
-                while True:
-                    ch = c.recv(65536)
+                while len(data) < 65536:
+                    ch = c.recv(min(65536 - len(data), 16384))
                     if not ch:
                         break
                     data += ch
@@ -679,11 +832,16 @@ def serve(win):
                     c.sendall(b'NO')
                     continue
                 c.sendall(b'OK')
-                if p and os.path.isfile(p):
-                    with open(p, 'rb') as f:
-                        b = base64.b64encode(f.read()).decode('ascii')
-                    win.evaluate_js('window.__openFile(%s,%s)' % (json.dumps(os.path.basename(p)), json.dumps(b)))
-                raise_window()
+                if p and os.path.isfile(p) and not _CLOSING.is_set():
+                    try:
+                        with open(p, 'rb') as f:
+                            b = base64.b64encode(f.read()).decode('ascii')
+                        if not _CLOSING.is_set():
+                            win.evaluate_js('window.__openFile(%s,%s)' % (json.dumps(os.path.basename(p)), json.dumps(b)))
+                    except Exception:
+                        pass
+                if not _CLOSING.is_set():
+                    raise_window()
             except OSError:
                 if _CLOSING.is_set():
                     break
@@ -703,8 +861,8 @@ def window_size():
     sw, sh = 1920, 1080
     try:
         if os.name == 'nt':
-            import ctypes
-            sw, sh = ctypes.windll.user32.GetSystemMetrics(0), ctypes.windll.user32.GetSystemMetrics(1)
+            u = _win_user32()
+            sw, sh = u.GetSystemMetrics(0), u.GetSystemMetrics(1)
     except Exception:
         pass
     h = max(MIN_H, int(sh * 0.74))
@@ -737,29 +895,49 @@ def set_icon():
     if os.name != 'nt':
         return
     try:
-        import ctypes, time
-        u = ctypes.windll.user32
+        u = _win_user32()
         ico = (pathlib.Path(getattr(sys, '_MEIPASS', HERE)) if FROZEN else HERE) / 'ZX.ico'
         if not ico.is_file():
             return
-        u.LoadImageW.restype = ctypes.c_void_p
-        u.FindWindowW.restype = ctypes.c_void_p
-        u.SendMessageW.argtypes = [ctypes.c_void_p, ctypes.c_uint, ctypes.c_void_p, ctypes.c_void_p]
         big = u.LoadImageW(None, str(ico), 1, 48, 48, 0x10)
         small = u.LoadImageW(None, str(ico), 1, 16, 16, 0x10)
-        for _ in range(50):
-            hwnd = u.FindWindowW(None, 'Spectra Lumen ZX')
-            if hwnd:
-                u.SendMessageW(hwnd, 0x80, 1, big)
-                u.SendMessageW(hwnd, 0x80, 0, small)
-                return
-            time.sleep(0.1)
+        applied = False
+        try:
+            for _ in range(50):
+                if _CLOSING.is_set():
+                    break
+                hwnd = _find_own_hwnd() or u.FindWindowW(None, 'Spectra Lumen ZX')
+                if hwnd:
+                    if big:
+                        u.SendMessageW(hwnd, 0x80, 1, big)
+                    if small:
+                        u.SendMessageW(hwnd, 0x80, 0, small)
+                    applied = True
+                    return
+                time.sleep(0.1)
+        finally:
+            if not applied:
+                if big:
+                    try:
+                        u.DestroyIcon(big)
+                    except Exception:
+                        pass
+                if small:
+                    try:
+                        u.DestroyIcon(small)
+                    except Exception:
+                        pass
     except Exception:
         log(traceback.format_exc())
 
 
 def _final_cleanup():
     """Быстрая гарантированная очистка при выходе (без зависания на UPnP или .NET/WebView2)."""
+    global _cleaned
+    with _cleanup_lock:
+        if _cleaned:
+            return
+        _cleaned = True
     _stop_ipc()
     _clear_instance()
     # Закрываем проброс порта на роутере и EOS-лобби не дольше 1.5 с, чтобы закрытие окна никогда не подвисало
@@ -767,6 +945,13 @@ def _final_cleanup():
     t2 = threading.Thread(target=lambda: EOSHOST.shutdown(), daemon=True)
     t1.start(); t2.start()
     t1.join(1.5); t2.join(1.5)
+    with _cat_lock:
+        cat_ref = CAT
+    if cat_ref is not None:
+        try:
+            cat_ref.close()
+        except Exception:
+            pass
     fault_log(False)
     if _TMP_CAT:
         shutil.rmtree(str(_TMP_CAT), ignore_errors=True)
@@ -778,8 +963,8 @@ def run_webview():
     _setup_job_object()
     _write_instance()
     try:
-        import ctypes
-        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID('SpectraLumen.ZX')   # своя кнопка на панели задач, не «Python»
+        if os.name == 'nt':
+            _win_shell32().SetCurrentProcessExplicitAppUserModelID('SpectraLumen.ZX')   # своя кнопка на панели задач, не «Python»
     except Exception:
         pass
     frameless = '--frame' not in FLAGS
@@ -816,9 +1001,9 @@ def run_webview():
             win.resize(w, h)
             try:
                 if os.name == 'nt':
-                    import ctypes
-                    sw = ctypes.windll.user32.GetSystemMetrics(0)
-                    sh = ctypes.windll.user32.GetSystemMetrics(1)
+                    u = _win_user32()
+                    sw = u.GetSystemMetrics(0)
+                    sh = u.GetSystemMetrics(1)
                     win.move(max(0, (sw - w) // 2), max(0, (sh - h) // 3))
             except Exception:
                 pass
@@ -830,9 +1015,10 @@ def run_webview():
         # ---- каталог игр (загрузка из интернета по кускам) ----
         def _cat(self):
             global CAT
-            if CAT is None:
-                CAT = catalog.Catalog(str(cat_dir()))
-            return CAT
+            with _cat_lock:
+                if CAT is None:
+                    CAT = catalog.Catalog(str(cat_dir()))
+                return CAT
 
         def _cat_do(self, req, job=None):
             what, a, b, c = req.get('w'), req.get('a'), req.get('b'), req.get('c')
@@ -888,28 +1074,48 @@ def run_webview():
             req = req or {}
             try:
                 if req.get('w') == 'poll':
-                    j = JOBS.get(req.get('a'))
+                    jid = req.get('a')
+                    with _jobs_lock:
+                        j = JOBS.get(jid)
                     if not j:
                         return {'ok': False, 'text': 'задание потеряно'}
                     with j['lk']:
                         part, j['part'] = j['part'], []
-                    if j.get('done'):
-                        JOBS.pop(req.get('a'), None)
-                        return {'done': True, 'r': j.get('r'), 'part': part}
-                    p = CAT.prog if CAT else None
+                        done = j['done']
+                        res = j['r']
+                    if done:
+                        with _jobs_lock:
+                            JOBS.pop(jid, None)
+                        return {'done': True, 'r': res, 'part': part}
+                    with _cat_lock:
+                        cat_ref = CAT
+                    p = cat_ref.prog if cat_ref else None
                     return {'done': False, 'prog': p, 'part': part}
-                JOB_N += 1
-                jid = 'j%d' % JOB_N
-                job = {'done': False, 'r': None, 'part': [], 'lk': threading.Lock()}
-                JOBS[jid] = job
+
+                now = time.monotonic()
+                with _jobs_lock:
+                    stale = []
+                    for k, vj in JOBS.items():
+                        with vj['lk']:
+                            if vj['done'] and vj['ts'] and now - vj['ts'] > 60.0:
+                                stale.append(k)
+                    for k in stale:
+                        JOBS.pop(k, None)
+                    JOB_N += 1
+                    jid = 'j%d' % JOB_N
+                    job = {'done': False, 'r': None, 'part': [], 'ts': 0.0, 'lk': threading.Lock()}
+                    JOBS[jid] = job
 
                 def work():
                     try:
-                        job['r'] = self._cat_do(req, job)
+                        res = self._cat_do(req, job)
                     except Exception as e:
                         log(traceback.format_exc())
-                        job['r'] = {'ok': False, 'text': str(e) or e.__class__.__name__}
-                    job['done'] = True
+                        res = {'ok': False, 'text': str(e) or e.__class__.__name__}
+                    with job['lk']:
+                        job['r'] = res
+                        job['done'] = True
+                        job['ts'] = time.monotonic()
 
                 threading.Thread(target=work, daemon=True).start()
                 return {'job': jid}
@@ -968,10 +1174,14 @@ def run_webview():
                         ACTIVE_VER = res['version']
                         uri = res['uri']
                         def _reload():
+                            if _CLOSING.is_set():
+                                return
                             try:
                                 # Заменяем текущую запись истории, а не добавляем новую — чтобы кнопка «Назад» не откатывала версию
                                 win.evaluate_js('location.replace(' + json.dumps(uri) + ')')
                             except Exception:
+                                if _CLOSING.is_set():
+                                    return
                                 try:
                                     win.load_url(uri)
                                 except Exception:
@@ -980,7 +1190,14 @@ def run_webview():
                         t.daemon = True
                         t.start()
                     elif res.get('mode') == 'exe':
-                        t = threading.Timer(0.3, lambda: win.destroy())
+                        def _destroy():
+                            if _CLOSING.is_set():
+                                return
+                            try:
+                                win.destroy()
+                            except Exception:
+                                pass
+                        t = threading.Timer(0.3, _destroy)
                         t.daemon = True
                         t.start()
                 return res
@@ -1025,7 +1242,14 @@ def run_webview():
             if OPTS != was:
                 save_opts()
                 if OPTS['cache'] != was['cache']:
-                    CAT = None                     # каталог откроется заново в нужной папке
+                    with _cat_lock:
+                        old_cat = CAT
+                        CAT = None                     # каталог откроется заново в нужной папке
+                    if old_cat is not None:
+                        try:
+                            old_cat.close()
+                        except Exception:
+                            pass
                 fault_log(OPTS['crash'])
             return dict(OPTS)
 
@@ -1099,6 +1323,8 @@ def run_webview():
                                 frameless=frameless, easy_drag=False, background_color='#05080f')
     _WIN_REF = win
 
+    watchdog_tm = [None]
+
     def on_closing():
         _stop_ipc()
 
@@ -1111,6 +1337,7 @@ def run_webview():
                 os._exit(0)
             tm = threading.Timer(3.5, _watchdog)
             tm.daemon = True
+            watchdog_tm[0] = tm
             tm.start()
 
     try:
@@ -1122,6 +1349,11 @@ def run_webview():
     try:
         webview.start(lambda: (serve(win), set_icon()), private_mode=False, storage_path=str(webview_dir()))
     finally:
+        if watchdog_tm[0] is not None:
+            try:
+                watchdog_tm[0].cancel()
+            except Exception:
+                pass
         _final_cleanup()
 
 

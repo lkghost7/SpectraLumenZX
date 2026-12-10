@@ -58,6 +58,7 @@ function Smoother(W, H) {
   // Still parts snap to the exact colour, so they stay sharp.
   // strength 10..100 %: how much of the trail is kept. 100 % = longest trail.
   S.trail = strength => {
+    if (!have) return null;
     if (!accOn) { acc.set(cur); accOn = true; return acc; }
     const a = Math.max(6, Math.round(256 * Math.pow(0.5, Math.max(5, strength) / 25)));
     for (let i = 0; i < W * H; i++) {
@@ -65,7 +66,10 @@ function Smoother(W, H) {
       if (c === p) continue;
       const cr = c & 255, cg = (c >> 8) & 255, cb = (c >> 16) & 255;
       let r = p & 255, g = (p >> 8) & 255, b = (p >> 16) & 255;
-      r += ((cr - r) * a) >> 8; g += ((cg - g) * a) >> 8; b += ((cb - b) * a) >> 8;
+      const dr = cr - r, dg = cg - g, db = cb - b;
+      r += dr > 0 ? ((dr * a + 255) >> 8) : ((dr * a) >> 8);
+      g += dg > 0 ? ((dg * a + 255) >> 8) : ((dg * a) >> 8);
+      b += db > 0 ? ((db * a + 255) >> 8) : ((db * a) >> 8);
       acc[i] = (cr - r < 3 && r - cr < 3 && cg - g < 3 && g - cg < 3 && cb - b < 3 && b - cb < 3)
         ? c : (0xFF000000 | r | (g << 8) | (b << 16));
     }

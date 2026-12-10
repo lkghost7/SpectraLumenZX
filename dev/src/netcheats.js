@@ -110,7 +110,7 @@ const NETCHEATS = {
   zx114: { p: [[0, 0xE78D, 0xC9, 0x7E]] },                                                           // Gauntlet II (health)
   zx115: { p: [[3, 0xC012, 0xC9, 0x00]], r: 1 },                                                     // Gauntlet III (immunity, bank 3)
   zx28: { p: [[0, 0xE543, 0x00, 0x35], [0, 0xE826, 0x00, 0x35], [0, 0xE987, 0x00, 0x35], [0, 0xEA44, 0x00, 0x35], [0, 0xEAA5, 0x00, 0x35]] }, // Bedlam (both)
-  zx24: { p: [[8, 0x7B50, 0x00, 0x3D]] },                                                            // Battle City (both, self-modifying)
+  zx24: { p: [[8, 0x7B50, 0x00, 0x3D]], r: 1 },                                                      // Battle City (both, self-modifying)
   zx31: { p: [[8, 0x9BDD, 0x00, 0xFF]] },                                                            // Blood Brothers (energy)
   zx86: { p: [[0, 0xDE38, 0x00, 0xED]] },                                                            // Dynasty Wars (energy)
   zx245: { p: [[8, 0xADFD, 0x2A, 0x22], [8, 0xAF33, 0x2A, 0x22]] },                                  // Sand Scorchers (P1 + P2)
@@ -121,13 +121,24 @@ function applyNetCheats(id, api, watchOnly) {
   const c = NETCHEATS[id];
   if (!c || !api || !api.peek || !api.poke) return 0;
   let n = 0;
-  if (!watchOnly || c.r) {
+  if (c.p && (!watchOnly || c.r)) {
+    let allOk = true;
     for (const row of c.p) {
       const bank = row[0] === 8 ? undefined : row[0];
       const cur = api.peek(row[1], bank);
-      if (row[3] === undefined || cur === row[3]) {
-        api.poke(row[1], row[2], bank);
-        n++;
+      if (row[3] !== undefined && cur !== row[3] && cur !== row[2]) {
+        allOk = false;
+        break;
+      }
+    }
+    if (allOk) {
+      for (const row of c.p) {
+        const bank = row[0] === 8 ? undefined : row[0];
+        const cur = api.peek(row[1], bank);
+        if (row[3] === undefined || cur === row[3]) {
+          api.poke(row[1], row[2], bank);
+          n++;
+        }
       }
     }
   }

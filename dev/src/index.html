@@ -1102,7 +1102,8 @@ select option{background:var(--panel);color:var(--ink)}
     const line = kind + ': ' + text + (n === 3 ? '\n  (повторяется — дальше не пишу)' : '');
     try {                                            // в браузере — только если в Advanced Settings включён журнал сбоев
       if (api || !(JSON.parse(localStorage.getItem('zx.cfg3') || '{}') || {}).crashLog) throw 0;
-      const a = JSON.parse(localStorage.getItem('zx.crashlog') || '[]');
+      const raw = JSON.parse(localStorage.getItem('zx.crashlog') || '[]');
+      const a = Array.isArray(raw) ? raw : [];
       a.push(new Date().toISOString() + ' ' + line); while (a.length > 100) a.shift();
       localStorage.setItem('zx.crashlog', JSON.stringify(a));
     } catch (e) { }

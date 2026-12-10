@@ -47,25 +47,25 @@ function tzxEntries(t, inflate) {
         pause(W(i + 5)); i += 10 + len; break;
       }
       case 0x15: {
-        const len = T3(i + 5), tps = W(i), used = t[i + 4] || 8, data = t.subarray(i + 8, i + 8 + len);
-        const p = []; let cur = -1, run = 0; const bits = (len - 1) * 8 + used;
-        for (let b = 0; b < bits; b++) {
+        const rawLen = T3(i + 5), len = Math.min(rawLen, Math.max(0, t.length - (i + 8))), tps = W(i), used = t[i + 4] || 8, data = t.subarray(i + 8, i + 8 + len);
+        const p = []; let cur = -1, run = 0; const bits = len > 0 ? (len - 1) * 8 + Math.min(8, used) : 0;
+        for (let b = 0; b < bits && p.length < 4000000; b++) {
           const lv = (data[b >> 3] >> (7 - (b & 7))) & 1;
           if (lv === cur && run + tps < 0x0FFFFFFF) run += tps;
           else { if (run) p.push(run | (cur ? TF_HIGH : TF_LOW)); cur = lv; run = tps; }
         }
         if (run) p.push(run | (cur ? TF_HIGH : TF_LOW));
-        out.push({ k: 'raw', p: Uint32Array.from(p) }); pause(W(i + 3)); i += 8 + len; break;
+        out.push({ k: 'raw', p: Uint32Array.from(p) }); pause(W(i + 3)); i += 8 + rawLen; break;
       }
       case 0x18: {
         const blen = D(i), ps = W(i + 4), rate = T3(i + 6), ctype = t[i + 9];
-        let data = t.subarray(i + 14, i + 4 + blen);
+        let data = t.subarray(i + 14, Math.min(t.length, i + 4 + blen));
         try {
           if (ctype === 2) data = inflate(data, 2);
-          const p = []; const k = 3500000 / rate;
+          const p = []; const k = 3500000 / (rate || 44100);
           for (let a = 0; a < data.length;) {
             let n = data[a++];
-            if (n === 0) { n = (data[a] | (data[a + 1] << 8) | (data[a + 2] << 16) | (data[a + 3] << 24)) >>> 0; a += 4; }
+            if (n === 0) { if (a + 4 > data.length) break; n = (data[a] | (data[a + 1] << 8) | (data[a + 2] << 16) | (data[a + 3] << 24)) >>> 0; a += 4; }
             p.push(Math.min(0x0FFFFFFF, Math.round(n * k)));
           }
           out.push({ k: 'raw', p: Uint32Array.from(p) });
@@ -73,19 +73,35 @@ function tzxEntries(t, inflate) {
         pause(ps); i += 4 + blen; break;
       }
       case 0x19: {
-        const blen = D(i), ps = W(i + 4), totp = D(i + 6), npp = t[i + 10], asp = t[i + 11] || 256, totd = D(i + 12), npd = t[i + 16], asd = t[i + 17] || 256;
-        let a = i + 18; const p = [];
-        const readSyms = (cnt, np) => { const s = []; for (let k = 0; k < cnt; k++) { const fl = t[a++]; const pl = []; for (let q = 0; q < np; q++) { const v = W(a); a += 2; if (v) pl.push(v); } s.push({ fl, pl }); } return s; };
-        const emit = s => { for (let q = 0; q < s.pl.length; q++) p.push(s.pl[q] | (q === 0 ? [0, TF_KEEP, TF_LOW, TF_HIGH][s.fl & 3] : 0)); };
+        const blen = D(i), end = Math.min(t.length, i + 4 + blen);
+        if (i + 18 > end) { i += 4 + blen; break; }
+        const ps = W(i + 4), totp = D(i + 6), npp = t[i + 10], asp = t[i + 11] || 256, totd = D(i + 12), npd = t[i + 16], asd = t[i + 17] || 256;
+        let a = i + 18; const p = [], MAX_P = 4000000;
+        const readSyms = (cnt, np) => {
+          const s = [];
+          for (let k = 0; k < cnt && a < end; k++) {
+            const fl = t[a++]; const pl = [];
+            for (let q = 0; q < np && a + 2 <= end; q++) { const v = W(a); a += 2; if (v) pl.push(v); }
+            s.push({ fl, pl });
+          }
+          return s;
+        };
+        const emit = s => {
+          for (let q = 0; q < s.pl.length && p.length < MAX_P; q++) p.push(s.pl[q] | (q === 0 ? [0, TF_KEEP, TF_LOW, TF_HIGH][s.fl & 3] : 0));
+        };
         if (totp > 0) {
           const syms = readSyms(asp, npp);
-          for (let k = 0; k < totp; k++) { const s = syms[t[a]], rep = W(a + 1); a += 3; if (s) for (let q = 0; q < rep; q++) emit(s); }
+          for (let k = 0; k < totp && a + 3 <= end && p.length < MAX_P; k++) {
+            const s = syms[t[a]], rep = W(a + 1); a += 3;
+            if (s) for (let q = 0; q < rep && p.length < MAX_P; q++) emit(s);
+          }
         }
-        if (totd > 0) {
+        if (totd > 0 && a < end && p.length < MAX_P) {
           const syms = readSyms(asd, npd);
           let nb = 0; while ((1 << nb) < asd) nb++;
           let bitpos = 0;
-          for (let k = 0; k < totd; k++) {
+          const availBits = (end - a) * 8;
+          for (let k = 0; k < totd && bitpos + nb <= availBits && p.length < MAX_P; k++) {
             let v = 0;
             for (let q = 0; q < nb; q++) { v = (v << 1) | ((t[a + (bitpos >> 3)] >> (7 - (bitpos & 7))) & 1); bitpos++; }
             if (syms[v]) emit(syms[v]);
@@ -117,15 +133,19 @@ function tzxEntries(t, inflate) {
 }
 
 function cswEntries(d, inflate) {
+  if (d.length < 0x20) throw new Error('повреждённый CSW');
   const v2 = d[0x17] >= 2;
+  if (v2 && d.length < 0x34) throw new Error('повреждённый CSW');
   const rate = v2 ? (d[0x19] | (d[0x1A] << 8) | (d[0x1B] << 16) | (d[0x1C] << 24)) >>> 0 : d[0x19] | (d[0x1A] << 8);
   const ctype = v2 ? d[0x21] : d[0x1B], flags = v2 ? d[0x22] : d[0x1C];
-  let data = d.subarray(v2 ? 0x34 + d[0x23] : 0x20);
+  const off = v2 ? 0x34 + (d[0x23] || 0) : 0x20;
+  if (off > d.length) throw new Error('повреждённый CSW');
+  let data = d.subarray(off);
   if (ctype === 2) data = inflate(data, 2);
   const p = [], k = 3500000 / (rate || 44100);
   for (let a = 0; a < data.length;) {
     let n = data[a++];
-    if (n === 0) { n = (data[a] | (data[a + 1] << 8) | (data[a + 2] << 16) | (data[a + 3] << 24)) >>> 0; a += 4; }
+    if (n === 0) { if (a + 4 > data.length) break; n = (data[a] | (data[a + 1] << 8) | (data[a + 2] << 16) | (data[a + 3] << 24)) >>> 0; a += 4; }
     p.push(Math.min(0x0FFFFFFF, Math.max(1, Math.round(n * k))));
   }
   return [{ k: 'level', v: flags & 1 }, { k: 'raw', p: Uint32Array.from(p) }];
@@ -151,11 +171,12 @@ function Tape(zx) {
   }
   function nextEntry() {
     if (pulses !== null) { tp.idx++; pulses = null; }
+    let steps = 0;
     for (;;) {
-      if (tp.idx >= tp.entries.length) { tp.playing = false; tp.ended = true; return false; }
+      if (++steps > 65536 || tp.idx >= tp.entries.length) { tp.playing = false; tp.ended = true; return false; }
       const e = tp.entries[tp.idx];
       switch (e.k) {
-        case 'loopStart': loops.push({ i: tp.idx, n: e.n }); tp.idx++; continue;
+        case 'loopStart': if (loops.length < 16) loops.push({ i: tp.idx, n: e.n }); tp.idx++; continue;
         case 'loopEnd': { const top = loops[loops.length - 1]; if (top && --top.n > 0) tp.idx = top.i + 1; else { loops.pop(); tp.idx++; } continue; }
         case 'stop': tp.idx++; tp.playing = false; if (tp.idx >= tp.entries.length) tp.ended = true; return false;
         case 'stop48': tp.idx++; if (zx.model === 48) { tp.playing = false; if (tp.idx >= tp.entries.length) tp.ended = true; return false; } continue;
@@ -182,14 +203,14 @@ function Tape(zx) {
   };
   tp.play = function () {
     if (tp.ended || tp.playing) return;
-    const now = zx.frameBase + zx.cpu.t;
+    const now = zx.rt();
     tp.playing = true; quiet = 0;
     if (pulses === null) { tp.edgeT = now; if (nextEntry()) startPulse(); }
     else tp.edgeT = now + remain;
   };
   tp.stop = function () {
     if (!tp.playing) return;
-    remain = Math.max(0, tp.edgeT - (zx.frameBase + zx.cpu.t)); tp.playing = false;
+    remain = Math.max(0, tp.edgeT - zx.rt()); tp.playing = false;
   };
   // stop because nobody listens: next time start from a block boundary
   function autoStop() {
@@ -211,7 +232,7 @@ function Tape(zx) {
     if (!tp.entries.length) { tp.turbo = false; return; }
     if (ld >= 40) { quiet = 0; if (tp.auto && !tp.playing && !tp.ended) tp.play(); }
     else { quiet++; if (tp.auto && tp.playing && quiet > 60) autoStop(); }
-    if (tp.playing) tp.sync(zx.frameBase + zx.cpu.t);
+    if (tp.playing) tp.sync(zx.rt());
     tp.turbo = tp.playing && quiet < 8;
   };
   // ROM LD-BYTES trap: standard block is copied at once

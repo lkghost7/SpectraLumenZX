@@ -5,7 +5,7 @@
 куском (~4.5 МБ) и сама игра при запуске (~50–150 КБ). Всё складывается в кэш на диск
 и больше не качается.
 """
-import base64, http.client, json, os, ssl, struct, sys, threading, time, urllib.parse, urllib.request, zlib
+import base64, gzip, http.client, json, os, ssl, struct, sys, threading, time, urllib.error, urllib.parse, urllib.request, zlib
 
 URL = 'https://github.com/lkghost888-a11y/zx-games/releases/download/v1/GamesZX.zip'
 ALL_URL = 'https://github.com/lkghost888-a11y/zx-games/releases/download/v2/GamesZX.zip'
@@ -22,6 +22,31 @@ UA = {'User-Agent': 'SpectraLumenZX/1.0'}
 TIMEOUT = 30
 _CTX = ssl._create_unverified_context()      # без проверки сертификатов — просто берём файл
 CHUNK = 16384                               # читаем ответ кусками: картинки отдаются по мере прихода
+_WIN_RESERVED = frozenset(
+    {'CON', 'PRN', 'AUX', 'NUL'}
+    | {'COM%d' % i for i in range(1, 10)}
+    | {'LPT%d' % i for i in range(1, 10)}
+)
+
+
+def _atomic_write(path, data, text=False):
+    d = os.path.dirname(path) or '.'
+    tmp = os.path.join(d, '.%s.%d.%d.tmp' % (os.path.basename(path), os.getpid(), threading.get_ident()))
+    try:
+        if text:
+            with open(tmp, 'w', encoding='utf-8') as f:
+                f.write(data)
+        else:
+            with open(tmp, 'wb') as f:
+                f.write(data)
+        os.replace(tmp, path)
+    except Exception:
+        try:
+            if os.path.exists(tmp):
+                os.remove(tmp)
+        except OSError:
+            pass
+        raise
 
 
 class Catalog:
@@ -71,12 +96,24 @@ class Catalog:
                 self.pool.append((host, c)); return
         c.close()
 
+    def close(self):
+        """Закрыть все открытые HTTP-соединения в пуле."""
+        with self.plock:
+            conns = list(self.pool)
+            self.pool.clear()
+        for _, c in conns:
+            try:
+                c.close()
+            except Exception:
+                pass
+
     def _resolve(self):
         """GitHub отдаёт файл релиза переадресацией на подписанную ссылку (живёт несколько минут).
         Узнаём её один раз и ходим прямо туда — без лишнего запроса и рукопожатия каждый раз."""
         if self.direct and time.time() - self.direct_t < 240:
             return self.direct
         url = URL
+        resolved = False
         for _ in range(6):
             u = urllib.parse.urlsplit(url)
             c = self._conn(u.hostname)
@@ -85,14 +122,21 @@ class Catalog:
                 r = c.getresponse(); r.read()
             except Exception:
                 c.close(); raise
-            if r.status in (301, 302, 303, 307, 308) and r.getheader('Location'):
+            loc = r.getheader('Location')
+            status = r.status
+            if r.will_close:
+                c.close()
+            else:
                 self._give(u.hostname, c)
-                url = urllib.parse.urljoin(url, r.getheader('Location'))
+            if status in (301, 302, 303, 307, 308) and loc:
+                url = urllib.parse.urljoin(url, loc)
                 continue
-            self._give(u.hostname, c)
-            if r.status != 206:
-                raise IOError('HTTP %d' % r.status)
+            if status != 206:
+                raise IOError('HTTP %d' % status)
+            resolved = True
             break
+        if not resolved:
+            raise IOError('слишком много переадресаций')
         self.direct, self.direct_t = url, time.time()
         return url
 
@@ -119,17 +163,21 @@ class Catalog:
     def _pull(self, f, n, what, sink):
         big = n >= 262144
         buf = bytearray()
-        while len(buf) < n:
-            part = f.read(min(CHUNK, n - len(buf)))
-            if not part:
-                break
-            buf += part
+        try:
+            while len(buf) < n:
+                part = f.read(min(CHUNK, n - len(buf)))
+                if not part:
+                    break
+                buf += part
+                if big:
+                    self.prog = {'t': what, 'd': len(buf), 'n': n}
+                if sink:
+                    sink(buf)
+        finally:
             if big:
-                self.prog = {'t': what, 'd': len(buf), 'n': n}
-            if sink:
-                sink(buf)
-        if big:
-            self.prog = {'t': '', 'd': 0, 'n': 0}
+                self.prog = {'t': '', 'd': 0, 'n': 0}
+        if len(buf) != n:
+            raise OSError('truncated response: expected %d bytes, got %d' % (n, len(buf)))
         return bytes(buf)
 
     def _get(self, a, b, what='', sink=None):
@@ -139,21 +187,49 @@ class Catalog:
             except Exception:
                 pass
         r = urllib.request.Request(URL, headers=dict(UA, Range='bytes=%d-%d' % (a, b)))   # запасной: как раньше
-        with urllib.request.urlopen(r, timeout=TIMEOUT) as f:
+        with urllib.request.urlopen(r, timeout=TIMEOUT, context=_CTX) as f:
+            st = getattr(f, 'status', None)
+            if st is None:
+                st = f.getcode()
+            if st != 206:
+                raise IOError('HTTP %s' % st)
             return self._pull(f, b - a + 1, what, sink)
 
     def _size(self):
         r = urllib.request.Request(URL, headers=dict(UA, Range='bytes=0-0'))
-        with urllib.request.urlopen(r, timeout=TIMEOUT) as f:
+        with urllib.request.urlopen(r, timeout=TIMEOUT, context=_CTX) as f:
             cr = f.headers.get('Content-Range') or ''
-        return int(cr.rsplit('/', 1)[-1]) if '/' in cr else 0
+        if '/' in cr:
+            tail = cr.rsplit('/', 1)[-1].strip()
+            if tail.isdigit():
+                return int(tail)
+        return 0
+
+    def _cd_cached(self):
+        """Офлайн-запасной путь: локальный cd.json + cd.bin на диске."""
+        meta = os.path.join(self.dir, 'cd.json')
+        blob = os.path.join(self.dir, 'cd.bin')
+        try:
+            if os.path.isfile(meta) and os.path.isfile(blob):
+                with open(meta, 'r', encoding='utf-8') as f:
+                    m = json.load(f)
+                sz = int(m.get('size') or 0)
+                if sz > 0:
+                    with open(blob, 'rb') as f:
+                        cd = f.read()
+                    if cd:
+                        self.size = sz
+                        return cd
+        except Exception:
+            pass
+        return None
 
     # ---------- оглавление ----------
     def _cd(self):
         """Центральный каталог ZIP: из кэша или из сети."""
         meta = os.path.join(self.dir, 'cd.json')
         blob = os.path.join(self.dir, 'cd.bin')
-        size = self._size()
+        size = self.size or self._size()
         if not size:
             raise IOError('сервер не сообщил размер файла')
         try:
@@ -168,7 +244,7 @@ class Catalog:
         tail = self._get(max(0, size - 66000), size - 1)
         base = max(0, size - 66000)
         i = tail.rfind(b'PK\x05\x06')
-        if i < 0:
+        if i < 0 or i + 22 > len(tail):
             raise IOError('не найден конец ZIP')
         cdsz = struct.unpack('<I', tail[i + 12:i + 16])[0]
         cdoff = struct.unpack('<I', tail[i + 16:i + 20])[0]
@@ -176,7 +252,7 @@ class Catalog:
         if cdsz == 0xFFFFFFFF or cdoff == 0xFFFFFFFF or struct.unpack('<H', tail[i + 10:i + 12])[0] == 0xFFFF:
             j = tail.rfind(b'PK\x06\x07', 0, i)
             z64 = -1
-            if j >= 0:
+            if j >= 0 and j + 20 <= len(tail):
                 z64 = struct.unpack('<Q', tail[j + 8:j + 16])[0]
             if z64 >= base:
                 k = z64 - base
@@ -184,17 +260,21 @@ class Catalog:
                 k = tail.rfind(b'PK\x06\x06', 0, i)
                 if k < 0 and z64 >= 0:
                     head = self._get(z64, min(z64 + 80, size - 1))
+                    if len(head) < 56:
+                        raise IOError('повреждён заголовок ZIP64')
                     cdsz = struct.unpack('<Q', head[40:48])[0]
                     cdoff = struct.unpack('<Q', head[48:56])[0]
                     k = -1
             if k is not None and k >= 0:
+                if k + 56 > len(tail):
+                    raise IOError('повреждён заголовок ZIP64')
                 cdsz = struct.unpack('<Q', tail[k + 40:k + 48])[0]
                 cdoff = struct.unpack('<Q', tail[k + 48:k + 56])[0]
+        if cdsz <= 0 or cdoff + cdsz > size:
+            raise IOError('повреждены смещения центрального каталога ZIP')
         cd = self._get(cdoff, cdoff + cdsz - 1, 'оглавление архива')
-        with open(blob, 'wb') as f:
-            f.write(cd)
-        with open(meta, 'w', encoding='utf-8') as f:
-            json.dump({'size': size}, f)
+        _atomic_write(blob, cd)
+        _atomic_write(meta, json.dumps({'size': size}), text=True)
         self.size = size
         return cd
 
@@ -237,7 +317,7 @@ class Catalog:
                 out.append({'n': name, 'm': meth, 'c': csz, 'u': usz, 'o': lo})
         return out
 
-    def _idx(self):
+    def _idx(self, any_size=False):
         """Готовый указатель, собранный заранее и положенный рядом с программой.
 
         Если он сделан для этого самого архива, оглавление качать не нужно.
@@ -251,10 +331,10 @@ class Catalog:
             if not os.path.isfile(p):
                 continue
             try:
-                import gzip
                 with gzip.open(p, 'rb') as f:
                     j = json.loads(f.read().decode('utf-8'))
-                if j.get('size') == self.size:
+                jsz = int(j.get('size') or 0) if isinstance(j, dict) else 0
+                if jsz > 0 and (any_size or jsz == self.size):
                     return j
             except Exception:
                 continue
@@ -264,10 +344,17 @@ class Catalog:
         with self.lock:
             if self.ent is not None:
                 return self.ent
+            size_err = None
             if not self.size:
-                self.size = self._size()
-            j = self._idx()
+                try:
+                    self.size = self._size()
+                except Exception as e:
+                    size_err = e
+                    self.size = 0
+            j = self._idx(any_size=(self.size == 0))
             if j:
+                if not self.size:
+                    self.size = int(j.get('size') or 0)
                 ent = {s: {'games': [], 'icons': {}} for s in SECTIONS}
                 for sec, rows in j.get('s', {}).items():
                     if sec not in ent:
@@ -280,8 +367,17 @@ class Catalog:
                     ent[s]['games'].sort(key=lambda e: e['n'].rsplit('/', 1)[-1].lower())
                 self.ent = ent
                 return ent
+            cd_raw = None
+            if not self.size:
+                cd_raw = self._cd_cached()
+                if cd_raw is None:
+                    if size_err is not None:
+                        raise size_err
+                    raise IOError('сервер не сообщил размер файла')
+            else:
+                cd_raw = self._cd()
             ent = {s: {'games': [], 'icons': {}} for s in SECTIONS}
-            for e in self._parse(self._cd()):
+            for e in self._parse(cd_raw):
                 n = e['n']
                 if not n.startswith(ROOT):
                     continue
@@ -302,8 +398,13 @@ class Catalog:
 
     # ---------- распаковка одной записи ----------
     def _read(self, e, what=''):
-        raw = self._get(e['o'], e['o'] + e['c'] + 128, what)
-        if raw[:4] != b'PK\x03\x04':
+        if e['m'] not in (0, 8):
+            raise IOError('неподдерживаемый метод сжатия ZIP: %d' % e['m'])
+        end = e['o'] + e['c'] + 128
+        if self.size > 0:
+            end = min(end, self.size - 1)
+        raw = self._get(e['o'], max(e['o'], end), what)
+        if len(raw) < 30 or raw[:4] != b'PK\x03\x04':
             raise IOError('повреждён заголовок записи')
         fn, ex = struct.unpack('<HH', raw[26:30])
         data = raw[30 + fn + ex:30 + fn + ex + e['c']]
@@ -373,7 +474,13 @@ class Catalog:
 
     @staticmethod
     def _safe(name):
-        return ''.join(ch if ch.isalnum() or ch in '-_. ' else '_' for ch in name)[:120]
+        s = ''.join(ch if ch.isalnum() or ch in '-_. ' else '_' for ch in str(name or ''))[:120].strip(' .')
+        if not s:
+            return '_'
+        stem = s.split('.', 1)[0].upper()
+        if stem in _WIN_RESERVED:
+            s = '_' + s
+        return s
 
     def _fetch_icons(self, want, what='картинки', emit=None, polite=False):
         """Докачивает только те картинки, которых нет на диске.
@@ -398,13 +505,19 @@ class Catalog:
             while polite and time.time() - self.ui_at < 5:
                 time.sleep(0.5)
             a = g[0][1]['o']
-            b = g[-1][1]['o'] + g[-1][1]['c'] + 256
+            b = g[-1][1]['o'] + g[-1][1]['c'] + 1024
+            if self.size > 0:
+                b = min(b, self.size - 1)
+            if b < a:
+                continue
             st = {'i': 0}
 
             def sink(span, g=g, a=a, st=st):
                 while st['i'] < len(g):
                     key, e, path = g[st['i']]
                     at = e['o'] - a
+                    if at < 0:
+                        st['i'] += 1; continue
                     if at + 30 > len(span):
                         return
                     if span[at:at + 4] != b'PK\x03\x04':
@@ -414,19 +527,20 @@ class Catalog:
                     if end > len(span):
                         return
                     st['i'] += 1
+                    if e['m'] not in (0, 8):
+                        continue
                     d = bytes(span[at + 30 + fn + ex:end])
                     try:
                         png = zlib.decompress(d, -15) if e['m'] == 8 else d
                     except Exception:
                         continue
                     try:
-                        with open(path, 'wb') as f:
-                            f.write(png)
+                        _atomic_write(path, png)
                     except OSError:
                         pass
                     if emit:
                         emit(key, png)
-            span = self._get(a, min(b, self.size - 1), what, sink)
+            span = self._get(a, b, what, sink)
             sink(span)
 
     def _want(self, items):
@@ -509,7 +623,7 @@ class Catalog:
             return {'ok': False, 'text': 'нет такого раздела'}
         p = os.path.join(self.dir, 'games', owner)
         os.makedirs(p, exist_ok=True)
-        p = os.path.join(p, fname)
+        p = os.path.join(p, self._safe(fname))
         if os.path.isfile(p):
             with open(p, 'rb') as f:
                 return {'ok': True, 'name': fname, 'data': base64.b64encode(f.read()).decode('ascii'), 'cached': True}
@@ -517,8 +631,7 @@ class Catalog:
             return {'ok': False, 'text': 'игра не найдена в архиве'}
         data = self._read(e)
         try:
-            with open(p, 'wb') as f:
-                f.write(data)
+            _atomic_write(p, data)
         except OSError:
             pass
         return {'ok': True, 'name': fname, 'data': base64.b64encode(data).decode('ascii'), 'cached': False}
@@ -537,14 +650,17 @@ class Catalog:
 
     def cache_clear(self):
         import shutil
-        for name in os.listdir(self.dir):
-            p = os.path.join(self.dir, name)
-            try:
-                shutil.rmtree(p) if os.path.isdir(p) else os.remove(p)
-            except OSError:
-                pass
-        self.ent = None
-        os.makedirs(os.path.join(self.dir, 'games'), exist_ok=True)
+        with self.lock:
+            for name in os.listdir(self.dir):
+                p = os.path.join(self.dir, name)
+                try:
+                    shutil.rmtree(p) if os.path.isdir(p) else os.remove(p)
+                except OSError:
+                    pass
+            self.ent = None
+            self.all_idx = None
+            self.size = 0
+            os.makedirs(os.path.join(self.dir, 'games'), exist_ok=True)
         return {'ok': True}
 
     # ---------- полный архив всех релизов (v2: GamesZX.zip, 16 702 игры) ----------
@@ -565,36 +681,37 @@ class Catalog:
         return out
 
     def _load_all_index(self):
-        if self.all_idx is not None:
-            return self.all_idx
-        import gzip
-        for d in self._all_search_dirs():
-            p = os.path.join(d, ALL_IDX_FILE)
-            if os.path.isfile(p):
-                try:
-                    with gzip.open(p, 'rb') as f:
-                        j = json.loads(f.read().decode('utf-8'))
-                    if isinstance(j, dict) and 's' in j:
-                        self.all_idx = j
-                        if j.get('url'):
-                            self.all_url = j['url']
-                        return j
-                except Exception:
-                    continue
-        # Если рядом нет файла — скачиваем компактный индекс (~480 КБ) один раз в кэш
-        req = urllib.request.Request(ALL_IDX_URL, headers=UA)
-        with urllib.request.urlopen(req, timeout=TIMEOUT, context=_CTX) as f:
-            raw = f.read()
-        try:
-            with open(os.path.join(self.dir, ALL_IDX_FILE), 'wb') as out:
-                out.write(raw)
-        except OSError:
-            pass
-        j = json.loads(gzip.decompress(raw).decode('utf-8'))
-        self.all_idx = j
-        if j.get('url'):
-            self.all_url = j['url']
-        return j
+        with self.lock:
+            if self.all_idx is not None:
+                return self.all_idx
+            for d in self._all_search_dirs():
+                p = os.path.join(d, ALL_IDX_FILE)
+                if os.path.isfile(p):
+                    try:
+                        with gzip.open(p, 'rb') as f:
+                            j = json.loads(f.read().decode('utf-8'))
+                        if isinstance(j, dict) and 's' in j:
+                            self.all_idx = j
+                            if j.get('url'):
+                                self.all_url = j['url']
+                            return j
+                    except Exception:
+                        continue
+            # Если рядом нет файла — скачиваем компактный индекс (~480 КБ) один раз в кэш
+            req = urllib.request.Request(ALL_IDX_URL, headers=UA)
+            with urllib.request.urlopen(req, timeout=TIMEOUT, context=_CTX) as f:
+                raw = f.read()
+            j = json.loads(gzip.decompress(raw).decode('utf-8'))
+            if not isinstance(j, dict) or 's' not in j:
+                raise IOError('повреждён индекс каталога')
+            try:
+                _atomic_write(os.path.join(self.dir, ALL_IDX_FILE), raw)
+            except OSError:
+                pass
+            self.all_idx = j
+            if j.get('url'):
+                self.all_url = j['url']
+            return j
 
     def all_index(self):
         j = self._load_all_index()
@@ -618,6 +735,7 @@ class Catalog:
         if self.all_direct and time.time() - self.all_direct_t < 240:
             return self.all_direct
         url = self.all_url
+        resolved = False
         for _ in range(6):
             u = urllib.parse.urlsplit(url)
             c = self._conn(u.hostname)
@@ -626,16 +744,23 @@ class Catalog:
                 r = c.getresponse(); r.read()
             except Exception:
                 c.close(); raise
-            if r.status in (301, 302, 303, 307, 308) and r.getheader('Location'):
+            loc = r.getheader('Location')
+            status = r.status
+            if r.will_close:
+                c.close()
+            else:
                 self._give(u.hostname, c)
-                url = urllib.parse.urljoin(url, r.getheader('Location'))
+            if status in (301, 302, 303, 307, 308) and loc:
+                url = urllib.parse.urljoin(url, loc)
                 continue
-            self._give(u.hostname, c)
-            if r.status == 404:
+            if status == 404:
                 raise IOError('архив всех релизов (v2) ещё не загружен на GitHub')
-            if r.status != 206:
-                raise IOError('HTTP %d' % r.status)
+            if status != 206:
+                raise IOError('HTTP %d' % status)
+            resolved = True
             break
+        if not resolved:
+            raise IOError('слишком много переадресаций')
         self.all_direct, self.all_direct_t = url, time.time()
         return url
 
@@ -668,6 +793,11 @@ class Catalog:
         req = urllib.request.Request(self.all_url, headers=dict(UA, Range='bytes=%d-%d' % (a, b)))
         try:
             with urllib.request.urlopen(req, timeout=TIMEOUT, context=_CTX) as f:
+                st = getattr(f, 'status', None)
+                if st is None:
+                    st = f.getcode()
+                if st != 206:
+                    raise IOError('HTTP %s' % st)
                 return self._pull(f, b - a + 1, what, None)
         except urllib.error.HTTPError as e:
             if e.code == 404:
@@ -681,7 +811,7 @@ class Catalog:
             return {'ok': False, 'text': 'не указан файл игры'}
         cache_dir = os.path.join(self.dir, 'games_all', self._safe(sec) or '_')
         os.makedirs(cache_dir, exist_ok=True)
-        cp = os.path.join(cache_dir, archive)
+        cp = os.path.join(cache_dir, self._safe(archive))
         if os.path.isfile(cp):
             with open(cp, 'rb') as f:
                 return {'ok': True, 'name': archive, 'data': base64.b64encode(f.read()).decode('ascii'), 'cached': True}
@@ -697,19 +827,26 @@ class Catalog:
             offset, csz = int(row[4]), int(row[5])
         else:
             offset, csz = int(offset), int(csz)
+        if offset < 0 or csz < 0:
+            return {'ok': False, 'text': 'некорректные параметры записи'}
 
-        raw = self._all_get(offset, offset + csz + 160, archive)
-        if raw[:4] != b'PK\x03\x04':
+        all_sz = int(j.get('size') or 0)
+        end = offset + csz + 160
+        if all_sz > 0:
+            end = min(end, all_sz - 1)
+        raw = self._all_get(offset, max(offset, end), archive)
+        if len(raw) < 30 or raw[:4] != b'PK\x03\x04':
             return {'ok': False, 'text': 'повреждён заголовок записи'}
         meth = struct.unpack('<H', raw[8:10])[0]
+        if meth not in (0, 8):
+            return {'ok': False, 'text': 'неподдерживаемый метод сжатия ZIP: %d' % meth}
         fn, ex = struct.unpack('<HH', raw[26:30])
         raw_data = raw[30 + fn + ex:30 + fn + ex + csz]
         if len(raw_data) < csz:
             raw_data += self._all_get(offset + 30 + fn + ex + len(raw_data), offset + 30 + fn + ex + csz - 1)
         data = zlib.decompress(raw_data, -15) if meth == 8 else raw_data
         try:
-            with open(cp, 'wb') as f:
-                f.write(data)
+            _atomic_write(cp, data)
         except OSError:
             pass
         return {'ok': True, 'name': archive, 'data': base64.b64encode(data).decode('ascii'), 'cached': False}

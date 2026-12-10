@@ -19,6 +19,7 @@
 
   // ---------- sound: every emulated frame is an AudioBuffer scheduled right after the previous one ----------
   let actx = null, rate = 48000, gain = null, audioReady = false, nextS = 0;
+  let lastActxTime = -1, lastActxWall = 0, audioStalled = false;
   const live = [];
   {
     const AC = window.AudioContext || window.webkitAudioContext, want = +(/[?&]rate=(\d+)/.exec(location.search) || [0, 48000])[1];
@@ -137,19 +138,35 @@
   let cfg = defaults();
   try {
     const s = JSON.parse(localStorage.getItem('zx.cfg3') || 'null');
-    if (s && s.pad && s.kb && s.nk) { const d = defaults(); cfg = Object.assign(d, s); cfg.pad.map = Object.assign(defaults().pad.map, s.pad.map); cfg.bar = Object.assign(defaults().bar, s.bar); }
-    cfg.ctl = 'classic'; if (!cfg.hk) cfg.hk = {};
+    if (s && typeof s === 'object' && s.pad && s.kb && s.nk) {
+      const d = defaults(); cfg = Object.assign(d, s);
+      cfg.pad = Object.assign(defaults().pad, s.pad);
+      cfg.pad.map = Object.assign(defaults().pad.map, s.pad.map);
+      cfg.bar = Object.assign(defaults().bar, s.bar);
+      cfg.nk = Object.assign(defaults().nk, s.nk);
+      cfg.kb = Object.assign(defaults().kb, s.kb);
+    }
+    if (!Array.isArray(cfg.kb.rows)) cfg.kb.rows = KB_DEF();
+    else cfg.kb.rows = cfg.kb.rows.filter(r => r && typeof r === 'object');
+    if (cfg.kb.sets && typeof cfg.kb.sets === 'object') {
+      for (const k of Object.keys(cfg.kb.sets)) {
+        if (!Array.isArray(cfg.kb.sets[k])) delete cfg.kb.sets[k];
+        else cfg.kb.sets[k] = cfg.kb.sets[k].filter(r => r && typeof r === 'object');
+      }
+    } else delete cfg.kb.sets;
+    cfg.ctl = 'classic'; if (!cfg.hk || typeof cfg.hk !== 'object') cfg.hk = {};
     cfg.autoUpdate = cfg.autoUpdate !== false;
     delete cfg.themeMotion;                          // анимации фона больше нет — старая настройка не нужна
     if (cfg.lvRev !== 2) { cfg.lv = 50; cfg.lvRev = 2; }   // у Lumen Vision ползунок теперь — гамма ±40% от 50; старое значение значило другое
-    if (cfg.kb.sets && cfg.kb.sets[cfg.kb.scheme]) cfg.kb.rows = cfg.kb.sets[cfg.kb.scheme]; if (!(cfg.cpu >= 1) || cfg.cpu > 2) cfg.cpu = 1; cfg.cpu = Math.round(cfg.cpu * 20) / 20; cfg.fps = cfg.fps >= 0 && cfg.fps <= 100 ? Math.round(cfg.fps) : 0; if (s && s.fpsOn === false) cfg.fps = 0; delete cfg.fpsOn;
+    if (cfg.kb.sets && Array.isArray(cfg.kb.sets[cfg.kb.scheme])) cfg.kb.rows = cfg.kb.sets[cfg.kb.scheme];
+    if (!(cfg.cpu >= 1) || cfg.cpu > 2) cfg.cpu = 1; cfg.cpu = Math.round(cfg.cpu * 20) / 20; cfg.fps = cfg.fps >= 0 && cfg.fps <= 100 ? Math.round(cfg.fps) : 0; if (s && s.fpsOn === false) cfg.fps = 0; delete cfg.fpsOn;
     zx.wantCpu = cfg.cpu; zx.setCpu(cfg.cpu);
     if (!THEMES.some(t => t[0] === cfg.theme)) cfg.theme = '4'; cfg.model = 'auto'; const OLDF = { scale2x: ['scale', 2], scale3x: ['scale', 3], scale4x: ['scale', 4], xbr2x: ['xbr', 2], lumen1: ['lumenclear', 40], lumen2: ['lumenmix', 40], lumen3: ['lumenmix', 70] };
     if (OLDF[cfg.filter]) { const o = OLDF[cfg.filter]; cfg.filter = o[0]; cfg[FILTERS[o[0]].par] = o[1]; }
     if (!FILTERS[cfg.filter]) cfg.filter = 'none';
     for (const k in FILTERS) { const F = FILTERS[k]; if (F.par && !(cfg[F.par] >= F.min && cfg[F.par] <= F.max)) cfg[F.par] = F.def; }
-    for (const rows of new Set([cfg.kb.rows, ...Object.values(cfg.kb.sets || {})])) migrateKbRows(rows);
-  } catch (e) { }
+    for (const rows of new Set([cfg.kb.rows, ...Object.values(cfg.kb.sets || {})])) if (Array.isArray(rows)) migrateKbRows(rows);
+  } catch (e) { cfg = defaults(); zx.wantCpu = cfg.cpu; zx.setCpu(cfg.cpu); }
   const save = () => { try { localStorage.setItem('zx.cfg3', JSON.stringify(cfg)); } catch (e) { } };
   // Each control type keeps its own keys, so a key can be changed for one type or for all of them at once.
   function kbSets() {
@@ -353,7 +370,7 @@
     hideMenus();
     if (netLock() && e.ctrlKey && (e.code === 'KeyO' || e.code === 'KeyL' || e.code === 'KeyN' || e.code === 'KeyA')) { e.preventDefault(); if (!e.repeat) toast('В сетевой игре это выключено'); return; }
     if (e.ctrlKey && e.code === 'KeyO') { e.preventDefault(); pickFile(e.shiftKey && powered); return; }
-    if (e.ctrlKey && e.code === 'KeyL') { e.preventDefault(); if (window.ZXCat) ZXCat.open(); return; }
+    if (e.ctrlKey && e.code === 'KeyL') { e.preventDefault(); plusWin(false); if (window.ZXCat) ZXCat.open(); return; }
     if (e.ctrlKey && e.code === 'KeyA' && e.target.tagName !== 'INPUT' && e.target.tagName !== 'TEXTAREA') { e.preventDefault(); plusWin(true); return; }
     if (e.ctrlKey && e.code === 'KeyN') { e.preventDefault(); if (window.ZXNet) ZXNet.open(); return; }
     if (e.altKey && (e.code === 'Enter' || e.code === 'NumpadEnter')) { e.preventDefault(); if (!e.repeat) fullscreen(); return; }
@@ -695,7 +712,7 @@
     }
     // a tape game: once the tape has been read, remember the machine so a restart is instant
     if (!loadedSnap && current && isTape(current.fmt) && tape.ended && !tape.playing && ++afterLoad > 25) loadedSnap = { zx: zx.saveState(), tape: tape.getState() };
-    if (zx.sound && !(window.ZXNet && ZXNet.active()) && ++histN % 5 === 0) { hist.push({ zx: zx.saveState(), tape: tape.getState() }); if (hist.length > 300) hist.shift(); }   // history for rewind (not while loading or in netplay)
+    if (zx.sound && !(window.ZXNet && ZXNet.active()) && ++histN % 5 === 0) { hist.push({ zx: zx.saveState(), tape: tape.getState(), plus: plus && plus.on && plus.saveState ? plus.saveState() : null }); if (hist.length > 300) hist.shift(); }   // history for rewind (not while loading or in netplay)
     if (cfg.ctl === 'new' && ++seenFrames >= 25) { seenFrames = 0; autoDetect(); }
     syncKempMouse();
   }
@@ -723,7 +740,7 @@
       backAcc += dt * cfg.rew; let moved = false;
       while (backAcc >= 100 && hist.length > 1) { hist.pop(); backAcc -= 100; moved = true; }
       if (backAcc > 200) backAcc = 0;
-      if (moved) { const s = hist[hist.length - 1]; zx.loadState(s.zx); tape.setState(s.tape); zx.sound = false; zx.video = true; zx.frame(); if (smoother) smoother.reset(); setSrc(zx.fb); dirty = true; draw(); audioFlush(); }
+      if (moved) { const s = hist[hist.length - 1]; zx.loadState(s.zx); tape.setState(s.tape); if (plus && plus.on && plus.loadState && s.plus) plus.loadState(s.plus); zx.sound = false; zx.video = true; zx.frame(); tape.frameEnd(); if (smoother) smoother.reset(); setSrc(zx.fb); dirty = true; draw(); audioFlush(); }
       status('назад ×' + cfg.rew + (hist.length <= 1 ? ' · дальше нет' : '')); return;
     }
     const loading = tape.turbo, diskBusy = zx.beta && zx.beta.busy();
@@ -740,14 +757,27 @@
     }
     status('');
     zx.sound = true; let n = 0;
-    const sm = smoothOn(), step = () => { emuFrame(); if (sm) sm.push(zx.fb); };
-    if (audioOK()) { const target = rate * 0.065; while (buffered() < target && n < 3) { step(); pushAudio(); n++; } }
-    else { tAcc += dt; const fms = 1000 / zx.fps; while (tAcc >= fms && n < 3) { tAcc -= fms; step(); n++; } if (tAcc > 100) tAcc = 0; }
+    const sm = smoothOn(), emuStep = () => { emuFrame(); if (sm) sm.push(zx.fb); };
+    let useAudio = audioOK();
+    if (useAudio) {
+      const ct = actx.currentTime;
+      if (ct !== lastActxTime) {
+        lastActxTime = ct; lastActxWall = now;
+        if (audioStalled) { audioStalled = false; audioFlush(); }
+      } else if (lastActxWall && buffered() >= rate * 0.065 && now - lastActxWall > 180) {
+        audioStalled = true;
+      }
+      if (audioStalled) useAudio = false;
+    } else {
+      lastActxTime = -1; lastActxWall = 0; audioStalled = false;
+    }
+    if (useAudio) { const target = rate * 0.065; while (buffered() < target && n < 3) { emuStep(); pushAudio(); n++; } }
+    else { tAcc += dt; const fms = 1000 / zx.fps; while (tAcc >= fms && n < 3) { tAcc -= fms; emuStep(); n++; } if (tAcc > 100) tAcc = 0; }
     if (hideLoad()) { status('загрузка…'); zx.sound = false; audioFlush(); return; }
     const pf = plus ? plus.present(now) : null;
     if (pf && plus && pf === plus.SAME) { if (dirty) draw(); }      // тот же кадр на высоком Гц — не гоняем холст впустую
     else if (pf) { setSrc(pf); dirty = true; draw(); }              // Plus: готовый кадр с объектами в промежуточных точках
-    else if (sm) { setSrc(sm.trail(cfg.fps)); dirty = true; draw(); }
+    else if (sm) { const tf = sm.trail(cfg.fps); if (tf) { setSrc(tf); dirty = true; draw(); } }
     else if (n) { setSrc(zx.fb); draw(); }
   }
   // instant tape mode: the screen stays as it was until the tape stops
@@ -757,7 +787,7 @@
 
   // ---------- starting things ----------
   function typeKeys(names) { for (const k of names) zx.setKey(K(k), true); for (let i = 0; i < 4; i++) zx.frame(); zx.keys.fill(0); for (let i = 0; i < 8; i++) zx.frame(); }
-  function hidden(fn) { zx.video = false; zx.sound = false; fn(); zx.video = true; zx.ldCount = 0; }
+  function hidden(fn) { const v = zx.video; zx.video = false; zx.sound = false; try { fn(); } finally { zx.video = v; zx.ldCount = 0; } }
   function tapeMode() {
     zx.onTrap = tape.trap; tape.auto = true;
     zx.cpu.trapPC = cfg.tapeShow ? -1 : 0x0556; tape.sound = !!cfg.tapeShow;
@@ -765,6 +795,7 @@
   const coreName = () => (zx.model === 48 ? 'ZX Spectrum 48K' : zx.pent ? 'Pentagon 128' : 'ZX Spectrum 128K') + (zx.hasDisk() ? ' · TR-DOS' : '') + coreNote;
   function coreChip() { const cm = $('#cModel'); cm.classList.toggle('live', powered); cm.lastElementChild.textContent = powered ? coreName() + (paused ? ' · пауза' : '') : 'выключен'; renderBar(); }
   function power(on) {
+    capHint = null; pendKey = null;
     if (!on) { rvUnlock(true); kempMouseMode = false; kempMouseHinted = false; ravenInitDone = false; }
     powered = on; paused = false; app.classList.toggle('off', !on);
     if (on) { const n = $('#netMsg'); if (n) n.style.display = 'none'; } hist.length = 0; histN = 0;
@@ -997,7 +1028,7 @@
         }
       } finally { zx.wantRam = keep.ram; zx.wantCpu = keep.cpu; }
       zx.video = true; zx.sound = false;
-      current = { name: p.file, fmt: 'fdi', data: null, plus: p, plusMode: mode };
+      current = { name: p.file, fmt: 'fdi', data: null, plus: p, plusMode: mode, plusSlot: slot, plusNetSpeed: netSpeed, plusOpts: opts };
       power(true);
       if (mode !== 'orig') {
         plus = PlusRunner(zx, p); plus.speed = plusSpeed(p.id); plus.two = false;
@@ -1009,6 +1040,7 @@
       afterRestart(); perfChips();
       return;
     }
+    if (!PLUS_DATA[p.id]) throw new Error('Данные Plus-игры не найдены');
     const data = b64(PLUS_DATA[p.id]);
     const cacheKey = p.id + ':' + (isTwo && p.coop && p.coop.start ? '2' : '1');
     const cached = plusBootCache[cacheKey];
@@ -1018,7 +1050,7 @@
       zx.wantRam = 128; zx.wantCpu = 1;
       try { zx.loadState(cached); } finally { zx.wantRam = keep.ram; zx.wantCpu = keep.cpu; }
       zx.video = true; zx.sound = false;
-      current = { name: p.file, fmt: p.fmt, data, plus: p, plusMode: mode };
+      current = { name: p.file, fmt: p.fmt, data, plus: p, plusMode: mode, plusSlot: slot, plusNetSpeed: netSpeed, plusOpts: opts };
       power(true);
     } else {
       const keep = { model: cfg.model, ram: zx.wantRam, cpu: zx.wantCpu };
@@ -1032,7 +1064,7 @@
         }
       });
       plusBootCache[cacheKey] = zx.saveState();
-      current.plus = p; current.plusMode = mode;
+      current.plus = p; current.plusMode = mode; current.plusSlot = slot; current.plusNetSpeed = netSpeed; current.plusOpts = opts;
     }
     if (mode !== 'orig') {
       plus = PlusRunner(zx, p); plus.speed = net ? (netSpeed > 0 ? netSpeed : 1) : plusSpeed(p.id); plus.two = isTwo;
@@ -1130,7 +1162,7 @@
   const isSwappableExt = ext => DISKS.includes(/^[$!]/.test(ext) ? 'hobeta' : ext) || isTape(ext);
   function insertMedia(name, fmt, data, disk) {
     const nice = name.replace(/^.*[\\/]/, '');
-    if (isTape(fmt)) { tape.load(tapeEntries(fmt, data)); tape.auto = true; toast('Лента вставлена (без сброса): ' + nice); }
+    if (isTape(fmt)) { loadedSnap = null; afterLoad = 0; tape.load(tapeEntries(fmt, data)); tape.auto = true; toast('Лента вставлена (без сброса): ' + nice); }
     else if (DISKS.includes(fmt)) { zx.insertDisk(disk || makeDisk(fmt, new Uint8Array(data))); toast('Диск вставлен (без сброса): ' + nice); }
     else throw new Error('без сброса можно сменить только ленту или диск');
     $('#title').textContent = nice; $('#title').title = nice;
@@ -1138,6 +1170,7 @@
   }
   const WHY = { dsk: 'диски +3 (.dsk) пока не поддерживаются', rar: 'архивы RAR и 7z не поддерживаются — распакуйте или упакуйте в ZIP', otherdisk: 'этот формат диска пока не поддерживается' };
   function openFile(name, data, insert, fromNet) {
+    capHint = null; pendKey = null;
     if (!fromNet && window.ZXNet && ZXNet.active()) { ZXNet.stop(); toast('Сетевая игра прервана'); }
     try {
       const fmt = detectFormat(data, name);
@@ -1218,21 +1251,21 @@
       if (current && idx !== undefined) { current.arcIdx = idx; showZip(); }
     } else if (powered) startBasic();
   }
-  function afterRestart() { audioFlush(); held.clear(); padSig = '?'; refresh(); hist.length = 0; quick = null; if (smoother) smoother.reset(); setSrc(zx.fb); dirty = true; coreChip(); }
+  function afterRestart() { audioFlush(); held.clear(); heldA.clear(); ffHeld = rewHeld = false; clearTimeout(nudgeT); padSig = '?'; refresh(); hist.length = 0; quick = null; if (smoother) smoother.reset(); setSrc(zx.fb); dirty = true; coreChip(); }
   function clearGame() { plusOff(); current = null; loadedSnap = null; archive = null; showZip(); tape.eject(); quick = null; coreNote = ''; $('#title').textContent = ''; $('#title').title = ''; document.title = APP; }
   function startBasic() { clearGame(); tapeMode(); zx.reset(cfg.model === '48' ? 48 : 128, false, cfg.model === 'pent'); power(true); }
   function powerOff() { if (netCut()) return; if (!powered) return; clearGame(); toggleOsk(false); power(false); }
-  function quickSave() { if (!powered) return; quick = { zx: zx.saveState(), tape: tape.getState() }; toast('Состояние сохранено · ' + hkName('load') + ' — загрузить'); }
-  function quickLoad() { if (netNo() || !powered) return; if (!quick) return toast('Сохранения ещё нет · ' + hkName('save') + ' — сохранить'); zx.loadState(quick.zx); tape.setState(quick.tape); tapeMode(); audioFlush(); held.clear(); heldA.clear(); padSig = '?'; refresh(); coreChip(); if (smoother) smoother.reset(); setSrc(zx.fb); dirty = true; toast('Состояние загружено'); }
+  function quickSave() { if (!powered) return; quick = { zx: zx.saveState(), tape: tape.getState(), plus: plus && plus.on && plus.saveState ? plus.saveState() : null }; toast('Состояние сохранено · ' + hkName('load') + ' — загрузить'); }
+  function quickLoad() { if (netNo() || !powered) return; if (!quick) return toast('Сохранения ещё нет · ' + hkName('save') + ' — сохранить'); zx.loadState(quick.zx); tape.setState(quick.tape); if (plus && plus.on && plus.loadState && quick.plus) plus.loadState(quick.plus); tapeMode(); audioFlush(); held.clear(); heldA.clear(); padSig = '?'; refresh(); coreChip(); if (smoother) smoother.reset(); setSrc(zx.fb); dirty = true; toast('Состояние загружено'); }
   function togglePause() { if (netNo() || !powered) return; paused = !paused; if (paused) rvUnlock(true); audioFlush(); coreChip(); status(paused ? 'пауза · ' + hkName('pause') : ''); }
   let nativeFs = false;
   function fullscreen() {
     if (window.pywebview && pywebview.api && pywebview.api.fullscreen) {
-      pywebview.api.fullscreen(); nativeFs = !nativeFs; root.classList.toggle('fs', nativeFs); setTimeout(fit, 120); setTimeout(fit, 500);
+      pywebview.api.fullscreen()?.catch?.(() => { }); nativeFs = !nativeFs; root.classList.toggle('fs', nativeFs); setTimeout(fit, 120); setTimeout(fit, 500);
       if (nativeFs) toast('Полный экран · вернуть: Alt+Enter, F11 или кнопка в правом верхнем углу');
       return;
     }
-    if (document.fullscreenElement) document.exitFullscreen(); else root.requestFullscreen().catch(() => toast('Полный экран недоступен в этом окне', true));
+    if (document.fullscreenElement) document.exitFullscreen().catch(() => { }); else root.requestFullscreen().catch(() => toast('Полный экран недоступен в этом окне', true));
   }
   document.addEventListener('fullscreenchange', () => {
     root.classList.toggle('fs', !!document.fullscreenElement); fit();
@@ -1245,10 +1278,14 @@
   // ---------- files ----------
   let insertNext = false;
   function pickFile(insert) { insertNext = !!insert; $('#file').click(); }
-  async function takeFile(f, insert) { if (!f) return; openFile(f.name, new Uint8Array(await f.arrayBuffer()), insert); }
+  async function takeFile(f, insert) {
+    if (!f) return;
+    try { openFile(f.name, new Uint8Array(await f.arrayBuffer()), insert); }
+    catch (err) { toast('Не удалось прочитать файл: ' + ((err && err.message) || err), true); console.error(err); }
+  }
   $('#file').onchange = e => { takeFile(e.target.files[0], insertNext); e.target.value = ''; };
   $('#bOpen2').onclick = $('#orb').onclick = () => pickFile(false);
-  $('#bCat2').onclick = () => { if (window.ZXCat) ZXCat.open(); };
+  $('#bCat2').onclick = () => { plusWin(false); if (window.ZXCat) ZXCat.open(); };
   if ($('#bPlus2')) $('#bPlus2').onclick = () => plusWin(true);
   let dragN = 0;
   addEventListener('dragenter', e => { e.preventDefault(); dragN++; app.classList.add('dragging'); });
@@ -1286,8 +1323,8 @@
       if (id) b.dataset.id = id;
       if (typeof fn === 'string') {
         b.classList.add('hold');
-        b.addEventListener('pointerdown', e => { if (e.button) return; e.preventDefault(); b.setPointerCapture(e.pointerId); if (fn === 'rew') rewHeld = true; else ffHeld = true; });
-        const up = () => { if (fn === 'rew') rewHeld = false; else ffHeld = false; }; b.addEventListener('pointerup', up); b.addEventListener('pointercancel', up);
+        b.addEventListener('pointerdown', e => { if (e.button) return; e.preventDefault(); try { b.setPointerCapture(e.pointerId); } catch (err) { } if (fn === 'rew') rewHeld = true; else ffHeld = true; });
+        const up = () => { if (fn === 'rew') rewHeld = false; else ffHeld = false; }; b.addEventListener('pointerup', up); b.addEventListener('pointercancel', up); b.addEventListener('lostpointercapture', up);
       } else b.onclick = () => { if (!barDrag) fn(b); };
       if (id) dragify(b, bar);
       b.addEventListener('focus', () => b.blur()); bar.appendChild(b); return b;
@@ -1307,7 +1344,7 @@
       if (e.button || barLocked()) return;
       const sx = e.clientX; let on = false;
       const move = ev => {
-        if (!on) { if (Math.abs(ev.clientX - sx) < 7) return; on = barDrag = true; node.classList.add('drag'); }
+        if (!on) { if (Math.abs(ev.clientX - sx) < 7) return; on = barDrag = true; rewHeld = ffHeld = false; node.classList.add('drag'); }
         for (const o of [...bar.children]) {
           if (o === node || o === gearEl) continue;
           const r = o.getBoundingClientRect();
@@ -1372,7 +1409,7 @@
   $('#cZip').onclick = e => { e.stopPropagation(); const was = $('#mZip').classList.contains('show'); hideMenus(); if (!was) { const r = $('#cZip').getBoundingClientRect(); placeMenu($('#mZip'), r.left, r.top - 6, true); } };
   // Щелчок мимо меню закрывает его; внутри меню щелчки не доходят сюда, поэтому ползунки крутятся спокойно.
   const filOpen = () => $('#mFil').classList.contains('show');
-  addEventListener('click', hideMenus);
+  addEventListener('click', () => { hideMenus(); if (capHint) { capHint = null; pendKey = null; refreshHints(); } });
   addEventListener('auxclick', () => hideMenus());
   function ctxMenu(x, y) {
     hideMenus(); const m = $('#mCtx'); m.innerHTML = '';
@@ -1381,7 +1418,7 @@
     const inNet = !!(window.ZXNet && ZXNet.inRoom()), net = !!(window.ZXNet && ZXNet.active());
     it(IC.open, 'Открыть файл…', 'Ctrl+O', () => pickFile(false));
     it('M12 4a8 8 0 1 0 0 16a8 8 0 0 0 0-16zM12 9.5a2.5 2.5 0 1 0 0 5a2.5 2.5 0 0 0 0-5z', 'Вставить диск / ленту…', 'Ctrl+Shift+O', () => pickFile(true), false, !powered || net);
-    it('M4 5h6v6H4zM14 5h6v6h-6zM4 13h6v6H4zM14 13h6v6h-6z', 'Каталог игр', 'Ctrl+L', () => { if (window.ZXCat) ZXCat.open(); });
+    it('M4 5h6v6H4zM14 5h6v6h-6zM4 13h6v6H4zM14 13h6v6h-6z', 'Каталог игр', 'Ctrl+L', () => { plusWin(false); if (window.ZXCat) ZXCat.open(); });
     it('M5 12a7 7 0 0114 0M8 12a4 4 0 018 0M12 16v3M7 19h10', 'Игра по сети', 'Ctrl+N', () => { if (window.ZXNet) ZXNet.open(); });
     it('M12 3.5l2.3 5.4 5.7.6-4.3 3.9 1.3 5.7L12 16.2 7 19.1l1.3-5.7L4 9.5l5.7-.6z', 'Улучшенные версии', 'Ctrl+A', () => plusWin(true));
     if (inNet) it('M14 4h5v16h-5M10 8l-4 4 4 4M6 12h10', 'Прервать сетевую игру', '', () => ZXNet.askStop(), true);
@@ -1511,7 +1548,7 @@
   const openCtl = () => toggleSheet(sheetKind === 'pad' || sheetKind === 'kb' ? null : padName ? 'pad' : 'kb');
   function toggleSheet(kind) {
     if (kind === sheetKind) kind = null;
-    const was = sheetKind; sheetKind = kind; capRow = -1; capAct = null; capHk = null; hideMenus();
+    const was = sheetKind; sheetKind = kind; capRow = -1; capAct = null; capHk = null; capHint = null; pendKey = null; hideMenus();
     if (kind === null) {
       closeAdv();
       if (!updChecking && (updMsgKind === 'none' || updMsgKind === 'err')) { updMsg = ''; updMsgKind = ''; }
@@ -1622,7 +1659,7 @@
         kb.onclick = () => { capRow = capRow === i ? -1 : i; renderSheet(); };
         row.appendChild(kb); row.appendChild(el('span', 'ar', '→'));
         row.appendChild(tgBtn(r.t, () => openPicker('kb', i, 'клавишу «' + codeName(r.code) + '»')));
-        if (!r.role) { const d = el('button', 'del', '✕'); d.title = 'Убрать'; d.onclick = () => { cfg.kb.rows.splice(i, 1); save(); renderSheet(); }; row.appendChild(d); }
+        if (!r.role) { const d = el('button', 'del', '✕'); d.title = 'Убрать'; d.onclick = () => { cfg.kb.rows.splice(i, 1); capRow = -1; save(); renderSheet(); }; row.appendChild(d); }
         (r.alternate ? alternate : mainList).appendChild(row);
       });
     }
@@ -1690,8 +1727,8 @@
     if (updInfo && updInfo.has_update) {
       const ib = el('button', 'ib updNow');
       ib.disabled = updBusy;
-      ib.innerHTML = '<b>' + (updBusy ? 'Обновляю…' : 'Обновить до ' + updInfo.latest) + '</b>';
-      ib.onclick = () => { closeSheet(); doApplyUpdate(); };
+      ib.replaceChildren(el('b', '', updBusy ? 'Обновляю…' : 'Обновить до ' + updInfo.latest));
+      ib.onclick = () => { toggleSheet(null); doApplyUpdate(); };
       ur.appendChild(ib);
     }
     body.appendChild(ur);
@@ -1723,8 +1760,8 @@
     urow.appendChild(ub);
     if (updInfo && updInfo.has_update) {
       const ib = el('button', 'ib updNow', ''); ib.disabled = updBusy;
-      ib.innerHTML = '<b>' + (updBusy ? 'Обновляю…' : 'Обновить до ' + updInfo.latest) + '</b>';
-      ib.onclick = () => { closeAdv(); closeSheet(); doApplyUpdate(); };
+      ib.replaceChildren(el('b', '', updBusy ? 'Обновляю…' : 'Обновить до ' + updInfo.latest));
+      ib.onclick = () => { closeAdv(); toggleSheet(null); doApplyUpdate(); };
       urow.appendChild(ib);
     }
     body.appendChild(urow);
@@ -1815,9 +1852,9 @@
         b.addEventListener('pointerdown', e => {
           e.preventDefault(); wake();
           if (mod) { if (latch.has(id)) { latch.delete(id); held.delete('o:' + id); b.classList.remove('lat'); } else { latch.add(id); held.set('o:' + id, [id]); b.classList.add('lat'); } refresh(); return; }
-          b.classList.add('dn'); held.set('o:' + id, [id]); refresh(); b.setPointerCapture(e.pointerId);
+          b.classList.add('dn'); held.set('o:' + id, [id]); refresh(); try { b.setPointerCapture(e.pointerId); } catch (err) { }
         });
-        b.addEventListener('pointerup', up); b.addEventListener('pointercancel', up);
+        b.addEventListener('pointerup', up); b.addEventListener('pointercancel', up); b.addEventListener('lostpointercapture', up);
         r.appendChild(b);
       }
       osk.appendChild(r);
@@ -1825,10 +1862,10 @@
     const top = osk.querySelector('.top');
     top.addEventListener('pointerdown', e => {
       if (e.target.closest('button')) return;
-      const r = osk.getBoundingClientRect(), dx = e.clientX - r.left, dy = e.clientY - r.top; top.setPointerCapture(e.pointerId);
+      const r = osk.getBoundingClientRect(), dx = e.clientX - r.left, dy = e.clientY - r.top; try { top.setPointerCapture(e.pointerId); } catch (err) { }
       const mv = ev => { osk.style.transform = 'none'; osk.style.left = Math.max(0, Math.min(innerWidth - r.width, ev.clientX - dx)) + 'px'; osk.style.top = Math.max(0, Math.min(innerHeight - 60, ev.clientY - dy)) + 'px'; osk.style.bottom = 'auto'; };
-      const upx = () => { top.removeEventListener('pointermove', mv); top.removeEventListener('pointerup', upx); };
-      top.addEventListener('pointermove', mv); top.addEventListener('pointerup', upx);
+      const upx = () => { top.removeEventListener('pointermove', mv); top.removeEventListener('pointerup', upx); top.removeEventListener('pointercancel', upx); top.removeEventListener('lostpointercapture', upx); };
+      top.addEventListener('pointermove', mv); top.addEventListener('pointerup', upx); top.addEventListener('pointercancel', upx); top.addEventListener('lostpointercapture', upx);
     });
   }
   function toggleOsk(on) {
@@ -2001,7 +2038,8 @@
     hideMenus();
     setFbKind(kind || fbKind);
     $('#fbText').value = '';
-    const savedAuthor = localStorage.getItem('zx.fbAuthor') || localStorage.getItem('zx.netNick') || '';
+    let savedAuthor = '';
+    try { savedAuthor = localStorage.getItem('zx.fbAuthor') || localStorage.getItem('zx.netNick') || ''; } catch (e) { }
     if (!$('#fbAuthor').value && savedAuthor) $('#fbAuthor').value = savedAuthor;
     const gameTxt = current && current.name ? ' · игра: ' + current.name : '';
     $('#fbMeta').textContent = 'Версия: ' + APP_VER + gameTxt;
@@ -2111,25 +2149,25 @@
     }).catch(() => { });
     if (api.assoc) { assocApi = api; assocAsk('status'); }
     pullOpts(api);
-    $('#wClose').onclick = () => api.close(); $('#wMin').onclick = () => api.minimize();
+    $('#wClose').onclick = () => api.close()?.catch?.(() => { }); $('#wMin').onclick = () => api.minimize()?.catch?.(() => { });
     document.querySelector('#app > header').addEventListener('dblclick', e => {
       if (e.target.closest('button')) return;
       // already filling the screen → back to the size the program started with
-      if (innerWidth >= screen.availWidth - 40 && api.restore_default) api.restore_default(); else api.maximize();
+      if (innerWidth >= screen.availWidth - 40 && api.restore_default) api.restore_default()?.catch?.(() => { }); else api.maximize()?.catch?.(() => { });
     });
     $$('.grip').forEach(g => {
       g.addEventListener('pointerdown', e => {
-        e.preventDefault(); g.setPointerCapture(e.pointerId);
+        e.preventDefault(); try { g.setPointerCapture(e.pointerId); } catch (err) { }
         const d = g.dataset.d, sx = e.screenX, sy = e.screenY, w0 = innerWidth, h0 = innerHeight; let pend = null, busy = false;
         const move = ev => {
           let w = w0, h = h0;
           if (d.includes('e')) w = w0 + ev.screenX - sx; if (d.includes('w')) w = w0 - (ev.screenX - sx);
           if (d.includes('s')) h = h0 + ev.screenY - sy; if (d.includes('n')) h = h0 - (ev.screenY - sy);
           pend = [Math.max(560, Math.round(w)), Math.max(500, Math.round(h))];
-          if (!busy) { busy = true; requestAnimationFrame(() => { busy = false; if (pend) api.resize(pend[0], pend[1], d); }); }
+          if (!busy) { busy = true; requestAnimationFrame(() => { busy = false; if (pend) api.resize(pend[0], pend[1], d)?.catch?.(() => { }); }); }
         };
-        const up = () => { g.removeEventListener('pointermove', move); g.removeEventListener('pointerup', up); g.removeEventListener('pointercancel', up); };
-        g.addEventListener('pointermove', move); g.addEventListener('pointerup', up); g.addEventListener('pointercancel', up);
+        const up = () => { g.removeEventListener('pointermove', move); g.removeEventListener('pointerup', up); g.removeEventListener('pointercancel', up); g.removeEventListener('lostpointercapture', up); };
+        g.addEventListener('pointermove', move); g.addEventListener('pointerup', up); g.addEventListener('pointercancel', up); g.addEventListener('lostpointercapture', up);
       });
     });
   }
@@ -2149,10 +2187,10 @@
     home: msg => goHome(msg),
     restart: () => {
       if (!current) return;
-      if (current.plus) { startPlus(current.plus, current.plusMode); return; }
-      const show = cfg.tapeShow; cfg.tapeShow = false;      // одинаково у обоих
+      if (current.plus) { startPlus(current.plus, current.plusMode, current.plusSlot, current.plusNetSpeed, current.plusOpts); return; }
+      const show = cfg.tapeShow, keepCpu = cfg.cpu; cfg.tapeShow = false;      // одинаково у обоих
       cfg.cpu = 1; zx.wantCpu = 1; zx.setCpu(1);
-      try { startGame(current.name, current.fmt, current.data); } finally { cfg.tapeShow = show; }
+      try { startGame(current.name, current.fmt, current.data); } finally { cfg.tapeShow = show; cfg.cpu = keepCpu; }
     },
     frame: () => emuFrame(),
     fps: () => zx.fps || 50,
@@ -2168,7 +2206,7 @@
     present: sm => {
       const pf = plus ? plus.present(performance.now()) : null;            // Plus: свой показ (локальный, на игру не влияет)
       if (pf && plus && pf === plus.SAME) { if (dirty) draw(); return; }
-      if (pf) { setSrc(pf); dirty = true; } else if (sm) { setSrc(sm.trail(cfg.fps)); dirty = true; } else setSrc(zx.fb);
+      if (pf) { setSrc(pf); dirty = true; } else if (sm) { const tf = sm.trail(cfg.fps); if (tf) { setSrc(tf); dirty = true; } else setSrc(zx.fb); } else setSrc(zx.fb);
       draw();
     },
     plusOn: () => !!(plus && plus.on),
@@ -2176,7 +2214,7 @@
     plusSetNoMusic: on => { zx.muteAy = !!on; if (plus) plus.noMusic = !!on; },
     audioPush: () => { zx.sound = true; if (audioOK()) pushAudio(); },
     status: s => status(s),
-    toast: s => toast(s),
+    toast: (s, e) => toast(s, e),
     hash: () => {                       // короткая подпись состояния для сверки
       let h = 2166136261 >>> 0;
       const add = v => { h ^= v & 255; h = Math.imul(h, 16777619) >>> 0; };
@@ -2195,16 +2233,22 @@
       return JSON.stringify({ m: s.model, pent: s.pent, cpu: s.cpu, border: s.border, p7ffd: s.p7ffd,
         lastFE: s.lastFE, ramMask: s.ramMask, ay: s.ay, dos: s.dos, ayActive: s.ayActive, frameNo: s.frameNo,
         fb: s.frameBase, cpuK: s.cpuK, pg, media,
+        beep1x: s.beep1x || undefined, beep1xBase: s.beep1x ? s.beep1xBase : undefined, beep1xReal: s.beep1x ? s.beep1xReal : undefined,
         plus: plus && plus.on ? plus.saveState() : undefined,
         idleEarHigh: s.idleEarHigh || undefined, kempMouse: s.kempMouse || undefined });
     },
     netLoad: str => {
-      const j = JSON.parse(str), cur = zx.saveState();
+      const j = JSON.parse(str);
+      if (!j || !Array.isArray(j.pg)) throw new Error('повреждённое состояние сети');
+      const cur = zx.saveState();
       cur.model = j.m; cur.pent = j.pent; cur.cpu = j.cpu; cur.border = j.border; cur.p7ffd = j.p7ffd;
       cur.lastFE = j.lastFE; cur.ramMask = j.ramMask; cur.ay = j.ay; cur.dos = j.dos; cur.ayActive = j.ayActive;
       cur.frameBase = Number.isFinite(j.fb) ? j.fb : 0;
       cur.cpuK = j.cpuK || undefined;
       cur.idleEarHigh = j.idleEarHigh === true;
+      cur.beep1x = !!j.beep1x;
+      cur.beep1xBase = Number.isFinite(j.beep1xBase) ? j.beep1xBase : 0;
+      cur.beep1xReal = Number.isFinite(j.beep1xReal) ? j.beep1xReal : 0;
       cur.kempMouse = j.kempMouse;
       cur.pages = j.pg.map(x => x ? unb64u8(x) : undefined);
       zx.loadState(cur);
@@ -2220,7 +2264,7 @@
       if (plus && plus.on && j.plus) plus.loadState(j.plus);
     },
     openControls: () => openCtl(),
-    peek: (address, bank) => bank === undefined ? zx.mem(address) : zx.ram[bank][address & 0x3FFF],
+    peek: (address, bank) => bank === undefined ? zx.mem(address) : (zx.ram[bank] ? zx.ram[bank][address & 0x3FFF] : 0),
     poke: (address, val, bank) => {
       if (address < 0x4000) return;
       if (bank === undefined) zx.poke(address, val & 255);
@@ -2319,6 +2363,6 @@
   const b64u8 = u => { let s = ''; for (let i = 0; i < u.length; i += 8192) s += String.fromCharCode.apply(null, u.subarray(i, i + 8192)); return btoa(s); };
   const unb64u8 = s => { const b = atob(s), a = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) a[i] = b.charCodeAt(i); return a; };
 
-  window.ZXApp = { zx, tape, openFile, cfg, save, toast, startBasic, hist, render: renderBar, setFilter, setCpu, setFps, snap: () => loadedSnap, sm: () => smoother, plus: () => plus,
+  window.ZXApp = { zx, tape, openFile, cfg, save, toast, startBasic, hist, render: renderBar, setFilter, setCpu, setFps, snap: () => loadedSnap, sm: () => smoother, plus: () => plus, closePlus: () => plusWin(false),
     setCache: on => { cfg.cacheData = !!on; save(); pushOpts(); if (advOpen()) renderAdv(); }, dbg: () => ({ actx, gain }) };
 })();

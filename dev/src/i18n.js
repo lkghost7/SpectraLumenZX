@@ -944,15 +944,24 @@
     const tag = el.tagName;
     if (tag === 'SCRIPT' || tag === 'STYLE' || tag === 'CANVAS') return;
     if (el.id === 'bLang') return;
-    for (const [attr, key] of [['title', 'ruTitle'], ['placeholder', 'ruPh']]) {
+    for (const [attr, key, trKey] of [['title', 'ruTitle', 'trTitle'], ['placeholder', 'ruPh', 'trPlaceholder']]) {
       const cur = el.getAttribute(attr);
-      if (cur == null) continue;
+      if (cur == null) {
+        delete el.dataset[key];
+        delete el.dataset[trKey];
+        continue;
+      }
       if (CYR.test(cur)) {
         el.dataset[key] = cur;
       } else if (!el.dataset[key]) {
         continue;
+      } else if (el.dataset[trKey] !== undefined && cur !== el.dataset[trKey]) {
+        delete el.dataset[key];
+        delete el.dataset[trKey];
+        continue;
       }
       const want = lang === 'ru' ? el.dataset[key] : t(el.dataset[key]);
+      el.dataset[trKey] = want;
       if (cur !== want) el.setAttribute(attr, want);
     }
   }

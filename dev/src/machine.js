@@ -142,7 +142,7 @@ function Spectrum(roms, rate) {
     rd: a => rdp[a >> 14][a & 0x3FFF],
     wr: (a, v) => { if (wrHook !== null && a >= 0x4000 && a < 0x5B00) wrHook(a, v); wrp[a >> 14][a & 0x3FFF] = v; },
     inp: port => {
-      if (cpu.dos && (port & 3) === 3) { const p = port & 0xFF; return beta.inp((p & 0x80) ? 4 : (p >> 5) & 3); }
+      if (cpu.dos && beta && (port & 3) === 3) { const p = port & 0xFF; return beta.inp((p & 0x80) ? 4 : (p >> 5) & 3); }
       if ((port & 0x00FF) === 0xDF) {
         zx.mouseReads++; zx.mouseFrame = zx.frameNo;
         const km = zx.kempMouse;
@@ -170,7 +170,7 @@ function Spectrum(roms, rate) {
       return 0xFF;
     },
     outp: (port, v) => {
-      if (cpu.dos && (port & 3) === 3) { const p = port & 0xFF; beta.outp((p & 0x80) ? 4 : (p >> 5) & 3, v); return; }
+      if (cpu.dos && beta && (port & 3) === 3) { const p = port & 0xFF; beta.outp((p & 0x80) ? 4 : (p >> 5) & 3, v); return; }
       if (!(port & 1)) {
         border = v & 7;
         const lv = ((v & 0x10) ? 1 : 0) + ((v & 8) ? 0 : 0.08);
@@ -218,11 +218,14 @@ function Spectrum(roms, rate) {
     if (zx.sound) frameSoundStart();
     cpu.intLine = 1; cpu.run(32 * cpuK); cpu.intLine = 0;
     const tp = zx.tape, ts = zx.sound && tp && tp.sound;
-    if (zx.video || ts) { for (let L = 0; L < LINES; L++) { cpu.run((L + 1) * TL * cpuK); if (ts && tp.playing) tp.sync(rt()); if (zx.video) renderLine(L); } }
-    else cpu.run(FRAME * cpuK);
+    if (!cpu.stuck) {
+      if (zx.video || ts) { for (let L = 0; L < LINES; L++) { cpu.run((L + 1) * TL * cpuK); if (cpu.stuck) break; if (ts && tp.playing) tp.sync(rt()); if (zx.video) renderLine(L); } }
+      else cpu.run(FRAME * cpuK);
+    }
     if (zx.sound) frameSoundEnd(); else ay.flush();
-    if (cpu.stuck) { cpu.stuck = false; zx.stuck = true; }
-    cpu.t -= FRAME * cpuK; zx.frameBase += FRAME; zx.frameNo++;
+    const stuck = cpu.stuck;
+    if (stuck) { cpu.stuck = false; zx.stuck = true; }
+    cpu.t = stuck ? 0 : Math.max(0, cpu.t - FRAME * cpuK); zx.frameBase += FRAME; zx.frameNo++;
   };
 
   zx.setModel = function (m, pent) {
@@ -262,7 +265,7 @@ function Spectrum(roms, rate) {
   zx.applySnapshot = function (s) {
     zx.reset(s.model, false, s.pent);
     if (s.ramMask !== undefined) { ramMask = s.ramMask; zx.ramKb = (ramMask + 1) * 16; }
-    for (let k = 0; k < s.pages.length; k++) if (s.pages[k]) ram[k].set(s.pages[k].subarray(0, 16384));
+    for (let k = 0; k < s.pages.length && k < ram.length; k++) if (s.pages[k]) ram[k].set(s.pages[k].subarray(0, 16384));
     if (s.model === 128) { p7ffd = s.p7ffd | 0; page(); }
     cpu.setState(s.cpu); cpu.t = 0;
     border = s.border & 7;
@@ -271,8 +274,8 @@ function Spectrum(roms, rate) {
   };
   zx.saveState = () => ({
     model: zx.model, pent: zx.pent, cpu: cpu.getState(), border, p7ffd, lastFE, ramMask, pages: ram.map((p, k) => k > ramMask || (zx.model === 48 && k !== 0 && k !== 2 && k !== 5) ? undefined : p.slice()), ay: ay.getState(), slt: zx.slt,
-    dos: cpu.dos, disk: beta ? beta.disk : null, rom: [rom48, rom0, rom1],
-    ayActive: ay.active, frameNo: zx.frameNo, frameBase: zx.frameBase, cpuK: zx.cpuK, idleEarHigh: zx.idleEarHigh,
+    dos: cpu.dos, disk: beta ? beta.disk : null, diskB: beta ? beta.diskB : null, betaSt: beta && beta.getState ? beta.getState() : null, rom: [rom48, rom0, rom1],
+    ayActive: ay.active, muteAy: zx.muteAy, sfxMix: zx.sfxMix, frameNo: zx.frameNo, frameBase: zx.frameBase, cpuK: zx.cpuK, idleEarHigh: zx.idleEarHigh,
     beep1x: zx.beep1x, beep1xBase: zx.beep1xBase, beep1xReal: zx.beep1xReal,
     kempMouse: zx.kempMouse && {...zx.kempMouse}
   });
@@ -282,13 +285,16 @@ function Spectrum(roms, rate) {
     if (s.frameNo !== undefined) zx.frameNo = s.frameNo;
     if (s.cpuK !== undefined) zx.setCpu(s.cpuK);
     zx.idleEarHigh = s.idleEarHigh === true;
+    zx.muteAy = !!s.muteAy; zx.sfxMix = s.sfxMix || null;
     zx.beep1x = !!s.beep1x; zx.beep1xBase = s.beep1xBase || 0; zx.beep1xReal = s.beep1xReal || 0;
     zx.kempMouse = s.kempMouse ? {...s.kempMouse} : null;
     if (s.rom) { rom48 = s.rom[0]; rom0 = s.rom[1]; rom1 = s.rom[2]; }
-    if (s.disk) zx.insertDisk(s.disk);
-    cpu.dos = !!s.dos; page();
+    if (s.disk) zx.insertDisk(s.disk, 0);
+    if (s.diskB) zx.insertDisk(s.diskB, 1);
+    if (beta && s.betaSt && beta.setState) beta.setState(s.betaSt);
+    cpu.dos = !!(s.dos && beta); page();
   };
-  zx.setKey = (id, on) => { const row = (id / 5) | 0, m = 1 << (id % 5); if (on) keys[row] |= m; else keys[row] &= ~m; };
+  zx.setKey = (id, on) => { if (id === undefined || id === null || id < 0 || id >= 40) return; const row = (id / 5) | 0, m = 1 << (id % 5); if (on) keys[row] |= m; else keys[row] &= ~m; };
   zx.reset(48, false);
   return zx;
 }

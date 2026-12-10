@@ -496,10 +496,12 @@ function PlusRunner(zx, prof) {
         if (d.X === 0x94F1) saveClearP1Cells();
         swapIn(); d.phase = 2;
         if (d.X === 0x94F1) {
+          const infLives = zx.mem(0x91FE) === 0x00;
           if (p2Dead > 0) { if (--p2Dead === 0) respawnRtype(2); }
           else if (p2Inv > 0) p2Inv--;
-          else if (zx.mem(0x7AA4) === 0 && zx.mem(0x7AA0) > 0 && zx.mem(0x83F2) === 0) {
-            zx.poke(0x7AA0, zx.mem(0x7AA0) - 1); p2Dead = 15;
+          else if (zx.mem(0x7AA4) === 0 && (infLives || zx.mem(0x7AA0) > 0) && zx.mem(0x83F2) === 0) {
+            if (!infLives) zx.poke(0x7AA0, zx.mem(0x7AA0) - 1);
+            p2Dead = 15;
           }
         }
         recall(d); return true;
@@ -570,6 +572,7 @@ function PlusRunner(zx, prof) {
         if (inMove) { cpu.setState({ pc: 0x9577 }); cpu.t += 10; return true; }
         cpu.setState({ pc: retOf(s.sp), sp: (s.sp + 2) & 0xFFFF }); cpu.t += 10; return true;
       }
+      const infLives = zx.mem(0x91FE) === 0x00;
       const lives = zx.mem(0x7AA0);
       let wx, wy, otherAlive;
       if (who === 2) {
@@ -590,8 +593,8 @@ function PlusRunner(zx, prof) {
       }
       if (podOwner === who) rtypeDetachPod();
       rtypeClearCol();
-      if (lives > 0) {
-        zx.poke(0x7AA0, lives - 1);
+      if (infLives || lives > 0) {
+        if (!infLives) zx.poke(0x7AA0, lives - 1);
         if (who === 1) p1Dead = 25; else p2Dead = 25;
         rtypeSpawnExpl(wx, wy);
         // Вызываем F87C (звук взрыва HL=0983), затем C48D (перерисовка иконок жизней), затем обычный возврат.
@@ -615,10 +618,12 @@ function PlusRunner(zx, prof) {
       const s = cpu.getState(), R0 = retOf(s.sp);
       if (R0 < co.from[0] || R0 >= co.from[1]) return false;
       if (pc === 0x94F1) {
+        const infLives = zx.mem(0x91FE) === 0x00;
         if (p1Dead > 0) { if (--p1Dead === 0) respawnRtype(1); }
         else if (p1Inv > 0) p1Inv--;
-        else if (zx.mem(0x7AA4) === 0 && zx.mem(0x7AA0) > 0 && zx.mem(0x83F2) === 0) {
-          zx.poke(0x7AA0, zx.mem(0x7AA0) - 1); p1Dead = 15;
+        else if (zx.mem(0x7AA4) === 0 && (infLives || zx.mem(0x7AA0) > 0) && zx.mem(0x83F2) === 0) {
+          if (!infLives) zx.poke(0x7AA0, zx.mem(0x7AA0) - 1);
+          p1Dead = 15;
         }
       }
       dual = { X: pc, R: R0, sp: s.sp, regs: regsOf(s), phase: 1 }; tab[R0] |= 4;
@@ -1721,6 +1726,7 @@ function PlusRunner(zx, prof) {
       if (edgeFire || (edgeLmb && p.curX < 192)) {
         const spec = RV_BLDS[p.placeIdx];
         if (!rvCanPlace(spec.sz, tx, ty)) { p.msg = 'ЗАНЯТО!'; p.msgT = 25; return; }
+        if (rvCountStats(side).blds >= 32) { p.msg = 'ЛИМИТ ЗДАНИЙ'; p.msgT = 25; p.mode = 'map'; return; }
         if (p.gold < spec.g || p.wood < spec.w) { p.msg = 'МАЛО РЕС.'; p.msgT = 25; p.mode = 'map'; return; }
         const peas = p.sel.find(u => { const a = rvUnitAddr(u); return zx.mem(a) && rvIsPeasant(side, zx.mem(a + 4)); });
         if (peas === undefined) { p.msg = 'НЕТ РАБОЧ.'; p.msgT = 25; p.mode = 'map'; return; }
@@ -2113,7 +2119,7 @@ function PlusRunner(zx, prof) {
     if (pc === 0x8FA1 || pc === 0x920C) {
       if (lr && lr.phase === 1 && p2) swapOut();
       lr = null; p2 = null; inP2 = false; lrDieSfx = null;
-      lrPrevHero = [null, null, null]; lrGuardVis = [];
+      lrPrevHero = [null, null, null]; lrGuardVis = []; lrDieSfx = null;
       ticks.length = 0; lastPresB = null; disp = 0;
       return false;
     }
@@ -2554,7 +2560,7 @@ function PlusRunner(zx, prof) {
       }
       if (!R.two && (pc === 0x8FA1 || pc === 0x920C || pc === 0x9CD3)) {
         ticks.length = 0; lastPresB = null; disp = 0;
-        lrPrevHero = [null, null, null]; lrGuardVis = [];
+        lrPrevHero = [null, null, null]; lrGuardVis = []; lrDieSfx = null;
       }
     }
     if (R.two && co && coopHook(pc)) return true;
@@ -2685,17 +2691,23 @@ function PlusRunner(zx, prof) {
 
   const baseFrame = zx.frame;
   function frame() {
-    R.active = zx.rt() - lastLoop < (prof.lodeMode ? 48 : 8) * F();
+    const activeLim = Math.max(prof.lodeMode ? 48 : 16, Math.ceil((prof.tick / Math.max(0.25, R.speed)) * 4)) * F();
+    R.active = zx.rt() - lastLoop < activeLim;
     zx.setCpu(R.active ? prof.boost : 1);
     if (!R.active) {
       zx.beep1x = false; prevCam = -1; prevCamY = -1;
+      if (ev) { tab[ev.ret] &= ~2; ev = null; drainBuf(wIdx, wBuf); drainBuf(eIdx, eBuf); }
       if (prof.lodeMode) { lrPrevHero = [null, null, null]; lrGuardVis = []; }
       if (bb) { if (bbEv) { tab[bbEv.ret] &= ~8; bbEv = null; } curBb.length = 0; prevBb.length = 0; }
     }
     if (!R.active && (p2 || dual || ne || rv || lr)) {
+      if (inP2 && p2) { if (p1Cells.length) restoreP1Cells(); swapOut(); }
       if (dual) { tab[dual.R] &= ~4; dual = null; }
       p2 = null; inP2 = false; killP2 = false; trigger = 0; hero[1] = hero[2] = null;
-      p1Dead = p2Dead = p1Inv = p2Inv = 0; podOwner = 1; p1Cells.length = 0; ne = null; rv = null; lr = null; rvMouse = [mkRvM(), mkRvM()];
+      p1Dead = p2Dead = p1Inv = p2Inv = 0; podOwner = 1; p1Cells.length = 0;
+      if (!(R.two && co && co.mode === 'nether')) ne = null;
+      if (!(R.two && co && co.mode === 'raven')) { rv = null; rvMouse = [mkRvM(), mkRvM()]; }
+      lr = null;
     }
     // Пока Plus сам рисует готовые кадры, построчный рендер zx.fb не нужен — экономим CPU без влияния на Z80.
     // За 1 кадр до выхода present() в fallback снова включаем zx.video, чтобы zx.fb всегда был свежим (без «телепорта» на старый кадр).
@@ -2815,7 +2827,7 @@ function PlusRunner(zx, prof) {
     } : null;
     rvMouse = s.rvMouse ? s.rvMouse.map(m => ({ ...m })) : [mkRvM(), mkRvM()];
     lr = s.lr ? { ...s.lr } : null;
-    lrPrevHero = [null, null, null]; lrGuardVis = [];
+    lrPrevHero = [null, null, null]; lrGuardVis = []; lrDieSfx = null;
     p2 = s.p2 ? Uint8Array.from(s.p2) : null;
     if (s.p1tmp) p1tmp.set(s.p1tmp);
     bulletOwner.fill(1); if (s.bulletOwner) bulletOwner.set(s.bulletOwner.slice(0, bulletOwner.length));

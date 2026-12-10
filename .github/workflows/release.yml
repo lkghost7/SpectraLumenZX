@@ -79,14 +79,40 @@ jobs:
           name: "Spectra Lumen ZX v${{ steps.meta.outputs.ver }}"
           body: ${{ steps.meta.outputs.body }}
 
-      - name: Delete Older Releases (keep only latest)
+      - name: Preserve SpectraLumenZX.exe & Delete Older Releases
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           CURRENT="${GITHUB_REF_NAME}"
-          gh release list --limit 50 --json tagName --jq '.[].tagName' | while read -r TAG; do
-            if [ -n "$TAG" ] && [ "$TAG" != "$CURRENT" ]; then
+          HAS_EXE=$(gh release view "$CURRENT" --json assets --jq '[.assets[].name] | index("SpectraLumenZX.exe") != null' 2>/dev/null || echo "false")
+          OLD_TAGS=$(gh release list --limit 50 --json tagName --jq '.[].tagName' | grep -vx "$CURRENT" || true)
+
+          # Если это горячее обновление без пересборки .exe — переносим SpectraLumenZX.exe с предыдущего релиза,
+          # чтобы ссылка releases/latest/download/SpectraLumenZX.exe никогда не возвращала 404.
+          if [ "$HAS_EXE" != "true" ]; then
+            for TAG in $OLD_TAGS; do
+              if gh release download "$TAG" -p "SpectraLumenZX.exe" -D /tmp/slzx_carry --clobber 2>/dev/null; then
+                if [ -s /tmp/slzx_carry/SpectraLumenZX.exe ]; then
+                  echo "Carrying SpectraLumenZX.exe from $TAG to $CURRENT"
+                  gh release upload "$CURRENT" /tmp/slzx_carry/SpectraLumenZX.exe --clobber && HAS_EXE="true"
+                  break
+                fi
+              fi
+            done
+          fi
+
+          # Удаляем старые релизы только если у нового уже есть .exe (либо ни у одного старого его не было)
+          for TAG in $OLD_TAGS; do
+            if [ "$HAS_EXE" = "true" ]; then
               echo "Deleting old release: $TAG"
               gh release delete "$TAG" --yes || true
+            else
+              OLD_HAS_EXE=$(gh release view "$TAG" --json assets --jq '[.assets[].name] | index("SpectraLumenZX.exe") != null' 2>/dev/null || echo "false")
+              if [ "$OLD_HAS_EXE" != "true" ]; then
+                echo "Deleting old asset-less release: $TAG"
+                gh release delete "$TAG" --yes || true
+              else
+                echo "Keeping $TAG because $CURRENT has no SpectraLumenZX.exe yet"
+              fi
             fi
           done

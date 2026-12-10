@@ -326,7 +326,8 @@ function Z80(bus) {
   function step() {
     const e = eip;
     let op = fetch(); r = (r + 1) & 127; mode = 0;
-    while (op === 0xDD || op === 0xFD) { mode = op === 0xDD ? 1 : 2; cpu.t += 4; op = fetch(); r = (r + 1) & 127; }
+    let pfx = 0;
+    while ((op === 0xDD || op === 0xFD) && ++pfx < 64) { mode = op === 0xDD ? 1 : 2; cpu.t += 4; op = fetch(); r = (r + 1) & 127; }
     exec(op);
     if (e) eip = 0;
   }

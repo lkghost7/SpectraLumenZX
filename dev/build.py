@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-import base64, datetime, gzip, hashlib, json, pathlib, sys
+import base64, datetime, gzip, hashlib, json, pathlib, shutil, sys
 
 S = pathlib.Path(__file__).resolve().parent
 ROOT = S.parent if (S.parent / 'run.py').exists() else S / 'dist'
@@ -150,11 +150,30 @@ def build(notes=None):
 
     ver_json_path = upd_dir / 'version.json'
     prev_notes = ''
+    prev_exe_sha = ''
     if ver_json_path.is_file():
         try:
-            prev_notes = json.loads(ver_json_path.read_text(encoding='utf-8')).get('notes', '')
+            prev_j = json.loads(ver_json_path.read_text(encoding='utf-8'))
+            prev_notes = prev_j.get('notes', '')
+            prev_exe_sha = str(prev_j.get('exe_sha256') or '').strip()
         except Exception:
             pass
+
+    # Синхронизируем копии Python-модулей в dev/ и dev/src/ из корня, чтобы тесты не расходились с релизом
+    if ROOT != S / 'dist':
+        for src_name, dst_rel in (
+            ('run.py', S / 'run.py'),
+            ('catalog.py', S / 'src' / 'catalog.py'),
+            ('eosnet.py', S / 'src' / 'eosnet.py'),
+            ('netrelay.py', S / 'src' / 'netrelay.py'),
+        ):
+            sp = ROOT / src_name
+            if sp.is_file():
+                try:
+                    if not dst_rel.is_file() or sp.read_bytes() != dst_rel.read_bytes():
+                        shutil.copy2(sp, dst_rel)
+                except OSError:
+                    pass
 
     manifest = {
         'version': ver,
@@ -168,6 +187,8 @@ def build(notes=None):
         'exe_url': cfg.get('exe_url') or '',
         'updated_at': datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'),
     }
+    if prev_exe_sha:
+        manifest['exe_sha256'] = prev_exe_sha
     ver_json_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
 
     print(f'ZX.html v{ver}: {len(html) // 1024} KB | updates/bundle.json.gz: {len(bundle_gz) // 1024} KB (sha256: {sha256[:12]})')
