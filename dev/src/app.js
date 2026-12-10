@@ -1616,7 +1616,7 @@
     for (const [t, n] of [['set', 'Настройки'], ['pad', 'Геймпад'], ['kb', 'Клавиатура'], ['hk', 'Горячие клавиши']]) {
       const b = el('button', sheetKind === t ? 'sel' : '', n); b.onclick = () => { sheetKind = t; capRow = -1; capAct = null; capHk = null; renderSheet(); }; tabs.appendChild(b);
     }
-    if (sheetKind === 'set') return renderSettings(body);
+    if (sheetKind === 'set') { syncSetLang(); return renderSettings(body); }
     if (sheetKind === 'hk') return renderHotkeys(body);
     const dev = sheetKind, dv = el('div', 'dev');
     if (dev === 'new') {
@@ -1742,6 +1742,16 @@
     ab.appendChild(el('b', '', 'О программе'));
     ab.onclick = e => { e.stopPropagation(); openAbout(); };
     af.appendChild(ab); body.appendChild(af);
+  }
+  // ---------- Переключатель языка в заголовке настроек (EN · RU · ES · PL) ----------
+  function syncSetLang() {
+    const box = $('#setLang'); if (!box || !window.ZXI18n) return;
+    if (!box.childElementCount) for (const [code, shortCode, nativeName] of ZXI18n.LANGS) {
+      const b = el('button', '', shortCode); b.dataset.lang = code; b.title = nativeName;
+      b.onclick = e => { e.stopPropagation(); ZXI18n.setLang(code); syncSetLang(); };
+      box.appendChild(b);
+    }
+    for (const b of box.children) b.classList.toggle('sel', b.dataset.lang === ZXI18n.lang);
   }
   // ---------- О программе: окно с автором и контактами поверх настроек ----------
   const aboutOpen = () => $('#aboutSheet').classList.contains('show');

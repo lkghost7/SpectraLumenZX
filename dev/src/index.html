@@ -868,6 +868,12 @@ label.chk{position:relative;cursor:pointer}
 /* Advanced Settings — отдельное окно поверх настроек; кнопка в заголовке настроек, справа от названия */
 #bAdv{display:none;height:26px;padding:0 10px;font-size:12px;font-weight:700;color:var(--ink)}
 #sheet[data-pane="set"] #bAdv{display:inline-flex;grid-area:1/2;justify-self:end}
+/* Переключатель языка — слева в заголовке настроек, симметрично кнопке Advanced */
+#setLang{display:none}
+#sheet[data-pane="set"] #setLang{display:inline-flex;grid-area:1/1/auto/3;justify-self:start;flex-wrap:nowrap;padding:2px;border-radius:9px;gap:1px}
+#sheet[data-pane="set"] #setLang button{height:22px;padding:0 6px;border-radius:7px;font-size:11px;font-weight:750;letter-spacing:.3px;color:var(--ink2)}
+#sheet[data-pane="set"] #setLang button:hover{color:var(--ink)}
+#sheet[data-pane="set"] #setLang button.sel{color:#fff}
 #advSheet{position:absolute;inset:0;z-index:66;display:none;align-items:center;justify-content:center;background:var(--veil);backdrop-filter:blur(4px)}
 #advSheet.show{display:flex}
 #advSheet > .card{width:min(420px,calc(100% - 28px))}
@@ -1087,6 +1093,7 @@ select option{background:var(--panel);color:var(--ink)}
 
   <div id="sheet"><div class="card">
     <header><h2 id="sheetTitle">Управление</h2><div class="sp"></div>
+      <div class="seg" id="setLang"></div>
       <div class="seg" id="tabs"></div>
       <div class="sp"></div><button class="ib" id="bAdv" title="Дополнительные настройки: лента, перемотка, кэш, журнал сбоев">Advanced</button><button class="mini" id="bCtlClose" title="Закрыть"><svg viewBox="0 0 12 12"><path d="M2.5 2.5l7 7M9.5 2.5l-7 7"/></svg></button></header>
     <div class="body" id="sheetBody"></div>

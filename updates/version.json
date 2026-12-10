@@ -1,13 +1,13 @@
 {
-  "version": "1.16",
+  "version": "1.17",
   "min_exe": "1.01",
-  "bundle_url": "https://raw.githubusercontent.com/lkghost7/SpectraLumenZX/v1.16/updates/bundle.json.gz",
+  "bundle_url": "https://raw.githubusercontent.com/lkghost7/SpectraLumenZX/v1.17/updates/bundle.json.gz",
   "bundle_fallback_url": "https://raw.githubusercontent.com/lkghost7/SpectraLumenZX/main/updates/bundle.json.gz",
-  "sha256": "63625201aa20e65e9f475673b3c30482b1c7283b1a2dcad3059a03da986326f7",
-  "size": 448829,
-  "notes": "Компактные настройки ленты и мыши, окно «О программе» с контактами автора",
+  "sha256": "817d9d216438b26c6b163c401dd7f5f236fc59e42996f9984dc2693c6e21cece",
+  "size": 458057,
+  "notes": "Польский язык интерфейса, переключатель языка в настройках, кэш переводов",
   "feedback_url": "https://slzx-feedback.lkghost7.workers.dev",
   "exe_url": "https://github.com/lkghost7/SpectraLumenZX/releases/latest/download/SpectraLumenZX.exe",
-  "updated_at": "2026-12-10T18:57:48Z",
+  "updated_at": "2026-12-10T19:54:32Z",
   "exe_sha256": "456f744738cf0a50247edbdc08dc08d8708cbef3bf40daaaedf8bb50af45d84f"
 }
