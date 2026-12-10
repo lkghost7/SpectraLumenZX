@@ -377,7 +377,8 @@
     if (pickerOpen()) { if (e.code === 'Escape') closePicker(); e.preventDefault(); return; }
     if (sheetOpen()) {
       const h = hkOf(e.code);
-      if (e.code === 'Escape' && advOpen()) { e.preventDefault(); closeAdv(); }      // сначала закрывается окно поверх
+      if (e.code === 'Escape' && aboutOpen()) { e.preventDefault(); closeAbout(); }  // сначала закрывается окно поверх
+      else if (e.code === 'Escape' && advOpen()) { e.preventDefault(); closeAdv(); }
       else if (e.code === 'Escape') { e.preventDefault(); toggleSheet(null); }
       else if (h && (h[0] === 'ctl' || h[0] === 'settings') && !e.repeat) { e.preventDefault(); h[3](); }
       else {
@@ -1550,7 +1551,7 @@
     if (kind === sheetKind) kind = null;
     const was = sheetKind; sheetKind = kind; capRow = -1; capAct = null; capHk = null; capHint = null; pendKey = null; hideMenus();
     if (kind === null) {
-      closeAdv();
+      closeAdv(); closeAbout();
       if (!updChecking && (updMsgKind === 'none' || updMsgKind === 'err')) { updMsg = ''; updMsgKind = ''; }
     }
     $('#sheet').classList.toggle('show', kind !== null);
@@ -1685,18 +1686,21 @@
   }
   function renderSettings(body) {
     body.append(el('div', 'sec', 'Тема'), themeSquares());
-    body.append(el('div', 'sec', 'Лента'), checkBox('Показывать ленту и звук', cfg.tapeShow, input => {
+    // Компактные строки: название настройки слева, сама настройка справа
+    const optRow = (name, ctl) => { const r = el('div', 'optRow'); r.append(el('span', 'optLbl', name), ctl); return r; };
+    const tapeChk = checkBox('Показывать ленту и звук', cfg.tapeShow, input => {
       cfg.tapeShow = input.checked; save(); renderSheet();
-      const cb = $('#sheetBody input[type=checkbox]'); if (cb) cb.focus({ preventScroll: true });
-    }));
-    if (cfg.tapeShow) slider(body, 'Скорость:', 0, 100, cfg.tapeSpeed, v => v >= 100 ? 'мгновенно' : '×' + (1 + Math.pow(v / 100, 2) * 40).toFixed(v < 30 ? 1 : 0), v => { cfg.tapeSpeed = v; save(); });
+      const cb = $('#sheetBody .optRow input[type=checkbox]'); if (cb) cb.focus({ preventScroll: true });
+    });
+    body.appendChild(optRow('Лента', tapeChk)).classList.add('optFirst');
+    if (cfg.tapeShow) slider(body, 'Скорость:', 0, 100, cfg.tapeSpeed, v => v >= 100 ? 'мгновенно' : '×' + (1 + Math.pow(v / 100, 2) * 40).toFixed(v < 30 ? 1 : 0), v => { cfg.tapeSpeed = v; save(); }).classList.add('optSub');
     const kmChk = checkBox('Kempston Mouse', cfg.kempMouse !== false, input => {
       cfg.kempMouse = input.checked; save();
       if (!cfg.kempMouse) { kempMouseMode = false; rvUnlock(true); }
       else syncKempMouse();
     });
     kmChk.title = 'Захват мыши ПК для игр с поддержкой Kempston Mouse (включается автоматически при опросе игрой)';
-    body.append(el('div', 'sec', 'Мышь'), kmChk);
+    body.appendChild(optRow('Мышь', kmChk));
     if (assocSt && assocSt.ok) {
       body.appendChild(el('div', 'sec', 'Файлы'));
       const fr = el('div', 'row0');
@@ -1733,7 +1737,23 @@
     }
     body.appendChild(ur);
     if (updMsg) body.appendChild(el('div', 'note updSt' + (updMsgKind ? ' ' + updMsgKind : ''), updMsg));
+    const af = el('div', 'aboutFoot'), ab = el('button', 'ib aboutBtn');
+    ab.innerHTML = '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/></svg>';
+    ab.appendChild(el('b', '', 'О программе'));
+    ab.onclick = e => { e.stopPropagation(); openAbout(); };
+    af.appendChild(ab); body.appendChild(af);
   }
+  // ---------- О программе: окно с автором и контактами поверх настроек ----------
+  const aboutOpen = () => $('#aboutSheet').classList.contains('show');
+  function openAbout() { $('#abVer').textContent = 'Версия ' + APP_VER; $('#aboutSheet').classList.add('show'); }
+  function closeAbout() { $('#aboutSheet').classList.remove('show'); }
+  $('#bAboutClose').onclick = closeAbout;
+  $('#aboutSheet').addEventListener('pointerdown', e => { if (e.target.id === 'aboutSheet') closeAbout(); });
+  $('#abCopyMail').onclick = () => {
+    const mail = 'LkGhost7@gmail.com';
+    const ok = () => toast('Почта скопирована: ' + mail);
+    try { navigator.clipboard.writeText(mail).then(ok, () => toast(mail)); } catch (e) { toast(mail); }
+  };
   // ---------- Advanced Settings: отдельное окно поверх настроек ----------
   const advOpen = () => $('#advSheet').classList.contains('show');
   function openAdv() { renderAdv(); $('#advSheet').classList.add('show'); }

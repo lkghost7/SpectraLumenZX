@@ -1,13 +1,13 @@
 {
-  "version": "1.15",
+  "version": "1.16",
   "min_exe": "1.01",
-  "bundle_url": "https://raw.githubusercontent.com/lkghost7/SpectraLumenZX/v1.15/updates/bundle.json.gz",
+  "bundle_url": "https://raw.githubusercontent.com/lkghost7/SpectraLumenZX/v1.16/updates/bundle.json.gz",
   "bundle_fallback_url": "https://raw.githubusercontent.com/lkghost7/SpectraLumenZX/main/updates/bundle.json.gz",
-  "sha256": "f7780d42bbb843a1789541b80b0746da9ffe621f4177b83cbce5c7f64f6c914b",
-  "size": 446829,
-  "notes": "Большой аудит стабильности: исправлены падения EOS SDK и Win32, защита автообновления (SHA-256 и кириллица), зависания парсеров и аудио, рассинхрон/переподключение в сети, чит R-Type Plus, сохранения 2-дисковых/Plus-игр и баги UI/каталога",
+  "sha256": "63625201aa20e65e9f475673b3c30482b1c7283b1a2dcad3059a03da986326f7",
+  "size": 448829,
+  "notes": "Компактные настройки ленты и мыши, окно «О программе» с контактами автора",
   "feedback_url": "https://slzx-feedback.lkghost7.workers.dev",
   "exe_url": "https://github.com/lkghost7/SpectraLumenZX/releases/latest/download/SpectraLumenZX.exe",
-  "updated_at": "2026-12-10T14:13:44Z",
+  "updated_at": "2026-12-10T18:57:48Z",
   "exe_sha256": "456f744738cf0a50247edbdc08dc08d8708cbef3bf40daaaedf8bb50af45d84f"
 }

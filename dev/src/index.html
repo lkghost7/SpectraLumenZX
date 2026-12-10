@@ -875,6 +875,40 @@ label.chk{position:relative;cursor:pointer}
 #advSheet h2{grid-column:2;text-align:center}
 #advSheet #bAdvClose{grid-column:3}
 #advBody{padding:2px 18px 16px}
+/* Компактные строки настроек: название слева, сама настройка справа */
+.optRow{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:34px;padding:4px 2px;border-top:1px solid var(--line)}
+.optRow.optFirst{margin-top:10px}
+.optLbl{color:var(--ink2);font-size:11.5px;font-weight:750;letter-spacing:.6px;text-transform:uppercase;text-align:left;white-space:nowrap}
+.optRow .chk{flex:none}
+#sheet[data-pane="set"] .row0.sl.optSub{margin:0 0 6px;padding:0 2px 0 14px;grid-template-columns:auto minmax(0,1fr) 62px}
+#sheet[data-pane="set"] .optSub input[type=range]{width:100%;min-width:0}
+.optRow + .sec,.optSub + .sec{margin-top:4px}
+.aboutFoot{display:flex;justify-content:center;margin-top:12px;padding-top:10px;border-top:1px solid var(--line)}
+.aboutBtn{height:28px;padding:0 12px 0 9px;gap:6px}
+.aboutBtn svg{width:15px;height:15px;fill:none;stroke:var(--acc2);stroke-width:2;stroke-linecap:round}
+/* О программе — окно поверх настроек */
+#aboutSheet{position:absolute;inset:0;z-index:67;display:none;align-items:center;justify-content:center;background:var(--veil);backdrop-filter:blur(4px)}
+#aboutSheet.show{display:flex}
+#aboutSheet > .card{width:min(400px,calc(100% - 28px))}
+#aboutSheet header{display:grid;grid-template-columns:28px 1fr 28px;height:auto;padding:10px 12px 4px}
+#aboutSheet h2{grid-column:2;text-align:center}
+#aboutSheet #bAboutClose{grid-column:3}
+#aboutBody{display:flex;flex-direction:column;align-items:center;text-align:center;padding:2px 20px 16px}
+.abLogo{width:118px;aspect-ratio:1388/1133;background:var(--icimg) center/contain no-repeat;filter:drop-shadow(0 8px 20px var(--shadow))}
+.abName{margin-top:6px;font-size:19px;font-weight:800;color:var(--ink);letter-spacing:.3px}
+.abVer{margin-top:2px;font-size:12px;font-weight:650;color:var(--ink2)}
+.abDesc{margin-top:8px;font-size:12.5px;font-weight:550;line-height:1.5;color:var(--ink2);max-width:320px}
+.abAuthor{margin-top:12px;font-size:14px;font-weight:650;color:var(--ink2)}
+.abAuthor b{color:var(--ink);font-weight:800;font-size:15px}
+.abList{width:100%;margin-top:10px;padding:4px 12px;border-radius:12px;background:var(--field);box-shadow:inset 0 0 0 1px var(--line)}
+.abRow{display:flex;align-items:center;gap:8px;min-height:34px}
+.abRow + .abRow{border-top:1px solid var(--line)}
+.abKey{flex:none;min-width:96px;text-align:left;font-size:12px;font-weight:700;color:var(--ink2)}
+.abRow a{flex:1;min-width:0;text-align:right;font-size:13px;font-weight:700;color:var(--acc2);text-decoration:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;user-select:text;-webkit-user-select:text}
+.abRow a:hover{text-decoration:underline}
+.card .mini.abCopy{width:24px;height:24px;flex:none}.card .mini.abCopy svg{width:13px;height:13px;fill:none;stroke:currentColor;stroke-width:2}
+.abNote{margin-top:10px;font-size:12px;font-weight:550;line-height:1.5;color:var(--ink2)}
+.abCopyr{margin-top:8px;font-size:11.5px;font-weight:650;color:var(--ink3)}
 /* ---------- feedback modal (баг-репорт и пожелания) ---------- */
 #fbSheet{position:absolute;inset:0;z-index:72;display:none;align-items:center;justify-content:center;background:var(--veil);backdrop-filter:blur(5px)}
 #fbSheet.show{display:flex}
@@ -1061,6 +1095,23 @@ select option{background:var(--panel);color:var(--ink)}
   <div id="advSheet"><div class="card">
     <header><h2>Advanced Settings</h2><button class="mini" id="bAdvClose" title="Закрыть (Esc)"><svg viewBox="0 0 12 12"><path d="M2.5 2.5l7 7M9.5 2.5l-7 7"/></svg></button></header>
     <div class="body" id="advBody"></div>
+  </div></div>
+  <div id="aboutSheet"><div class="card">
+    <header><h2>О программе</h2><button class="mini" id="bAboutClose" title="Закрыть (Esc)"><svg viewBox="0 0 12 12"><path d="M2.5 2.5l7 7M9.5 2.5l-7 7"/></svg></button></header>
+    <div class="body" id="aboutBody">
+      <div class="abLogo"></div>
+      <div class="abName">Spectra Lumen ZX</div>
+      <div class="abVer" id="abVer"></div>
+      <div class="abDesc">Эмулятор ZX Spectrum с каталогом игр, улучшенными версиями и игрой по сети</div>
+      <div class="abAuthor"><span>Разработал</span> <b>LkGhost</b></div>
+      <div class="abList">
+        <div class="abRow"><span class="abKey">GitHub</span><a href="https://github.com/lkghost7" target="_blank" rel="noopener">github.com/lkghost7</a></div>
+        <div class="abRow"><span class="abKey">Почта</span><a href="mailto:LkGhost7@gmail.com" target="_blank" rel="noopener">LkGhost7@gmail.com</a><button class="mini abCopy" id="abCopyMail" title="Скопировать почту"><svg viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h8"/></svg></button></div>
+        <div class="abRow"><span class="abKey">Исходный код</span><a href="https://github.com/lkghost7/SpectraLumenZX" target="_blank" rel="noopener">lkghost7/SpectraLumenZX</a></div>
+      </div>
+      <div class="abNote">Идеи, ошибки и предложения — пишите на почту или в GitHub.</div>
+      <div class="abCopyr">© 2026 LkGhost · Лицензия MIT</div>
+    </div>
   </div></div>
   <div id="fbSheet"><div class="card">
     <header><h2 id="fbTitle">Обратная связь</h2><button class="mini" id="bFbClose" title="Закрыть (Esc)"><svg viewBox="0 0 12 12"><path d="M2.5 2.5l7 7M9.5 2.5l-7 7"/></svg></button></header>

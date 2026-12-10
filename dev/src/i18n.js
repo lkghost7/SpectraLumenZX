@@ -141,6 +141,14 @@
 
     // --- Настройки, Advanced, Управление ---
     'Тема': ['Theme', 'Tema'],
+    'О программе': ['About', 'Acerca de'],
+    'Эмулятор ZX Spectrum с каталогом игр, улучшенными версиями и игрой по сети': ['ZX Spectrum emulator with a game catalog, enhanced versions and netplay', 'Emulador de ZX Spectrum con catálogo de juegos, versiones mejoradas y juego en red'],
+    'Разработал': ['Developed by', 'Desarrollado por'],
+    'Почта': ['Email', 'Correo'],
+    'Исходный код': ['Source code', 'Código fuente'],
+    'Скопировать почту': ['Copy email', 'Copiar correo'],
+    'Идеи, ошибки и предложения — пишите на почту или в GitHub.': ['Ideas, bug reports and suggestions — reach out by email or on GitHub.', 'Ideas, errores y sugerencias: escribe por correo o en GitHub.'],
+    '© 2026 LkGhost · Лицензия MIT': ['© 2026 LkGhost · MIT License', '© 2026 LkGhost · Licencia MIT'],
     'Лента': ['Tape', 'Cinta'],
     'Показывать ленту и звук': ['Show tape loading & sound', 'Mostrar carga de cinta y sonido'],
     'Скорость:': ['Speed:', 'Velocidad:'],
@@ -695,6 +703,7 @@
     [/^Управление: (.+)$/, 'Controls: $1', 'Controles: $1'],
     [/^Громкость (\d+)%$/, 'Volume $1%', 'Volumen $1%'],
     [/^Версия: (.+)$/, 'Version: $1', 'Versión: $1'],
+    [/^Почта скопирована: (.+)$/, 'Email copied: $1', 'Correo copiado: $1'],
     [/^Версия (.+)$/, 'Version $1', 'Versión $1'],
     [/^Обновить до (.+)$/, 'Update to $1', 'Actualizar a $1'],
     [/^Загружаю обновление (.+)$/, 'Downloading update $1', 'Descargando actualización $1'],
