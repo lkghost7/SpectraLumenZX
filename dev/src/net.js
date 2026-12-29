@@ -96,7 +96,8 @@
     victoryroad: { a: 'kempston', b: 'sinclair1', alt: ['Z', 'M'] },
     xeno: { a: ['Q', 'A', 'O', 'P', 'M'], b: ['T', 'G', 'F', 'H', 'Y'] },
     zx10: { a: 'kempston', b: 'sinclair1' },
-    zx38: { a: ['W', 'S', 'A', 'D', 'X'], b: ['I', 'K', 'J', 'L', 'M'] }
+    zx38: { a: ['W', 'S', 'A', 'D', 'X'], b: ['I', 'K', 'J', 'L', 'M'] },
+    zx40: { a: ['D', null, '1', '2', 'X'], b: ['ENTER', null, '9', '0', 'SPACE'] }
   };
   const devsOf = id => PROFILE[id] || gameById(id)?.controls || { a: 'kempston', b: 'sinclair1' };
   // В новых профилях игрок может нажимать только кнопки своего джойстика и своё дополнительное действие.
