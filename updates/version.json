@@ -1,13 +1,13 @@
 {
-  "version": "1.23",
+  "version": "1.24",
   "min_exe": "1.01",
-  "bundle_url": "https://raw.githubusercontent.com/lkghost7/SpectraLumenZX/v1.23/updates/bundle.json.gz",
+  "bundle_url": "https://raw.githubusercontent.com/lkghost7/SpectraLumenZX/v1.24/updates/bundle.json.gz",
   "bundle_fallback_url": "https://raw.githubusercontent.com/lkghost7/SpectraLumenZX/main/updates/bundle.json.gz",
-  "sha256": "ad03233004748997eccae0c8be7b0d3154f02559e9a4711fab125b37ad7749d2",
-  "size": 459365,
-  "notes": "Сеть: возврат списка к запущенной игре и яркая 5px рамка выделения во всех темах",
+  "sha256": "75d733c05b0d5426c873f978a069e032d01e4ce9649479d88960315020019516",
+  "size": 459863,
+  "notes": "Combat School: нормальный разгон от нажатий Влево/Вправо; Nether Earth Plus и Чёрный Ворон Plus в сети помечены «В разработке»",
   "feedback_url": "https://slzx-feedback.lkghost7.workers.dev",
   "exe_url": "https://github.com/lkghost7/SpectraLumenZX/releases/latest/download/SpectraLumenZX.exe",
-  "updated_at": "2026-12-29T11:59:23Z",
+  "updated_at": "2026-12-29T12:18:51Z",
   "exe_sha256": "456f744738cf0a50247edbdc08dc08d8708cbef3bf40daaaedf8bb50af45d84f"
 }

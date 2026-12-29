@@ -328,6 +328,7 @@
     'Очистить поиск': ['Clear search', 'Limpiar búsqueda', 'Wyczyść wyszukiwanie'],
     'Фильтр игр по букве': ['Filter games by letter', 'Filtrar juegos por letra', 'Filtruj gry według litery'],
     'Улучшенные версии вдвоём: без тормозов и плавно': ['Enhanced 2-player versions: smooth & lag-free', 'Versiones mejoradas para 2: suaves y sin tirones', 'Wersje ulepszone dla dwóch graczy: płynnie i bez lagów'],
+    'В разработке': ['In development', 'En desarrollo', 'W trakcie prac'],
     'Ничего не найдено': ['Nothing found', 'No se encontró nada', 'Nic nie znaleziono'],
     'Создать комнату': ['Create room', 'Crear sala', 'Utwórz pokój'],
     'Создать без пароля': ['Create without password', 'Crear sin contraseña', 'Utwórz bez hasła'],

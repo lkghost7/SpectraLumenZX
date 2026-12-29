@@ -53,8 +53,10 @@
   const unb64 = s => { const b = atob(s), a = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) a[i] = b.charCodeAt(i); return a; };
   // Plus: улучшенные игры, у которых есть режим вдвоём (plus.js, PLUS_PROFILES[].coop). Своя вкладка «Plus».
   // Свой roomVersion (PROTO + 2): несовместим со старыми v53/v54, но все 283 обычные игры остаются совместимыми.
+  const PLUS_WIP = new Set(['nether', 'raven']);
   const PLUSNET = typeof PLUS_PROFILES === 'undefined' ? [] : PLUS_PROFILES.filter(p => p.coop).map(p => ({
     id: 'plus_' + p.id, t: p.title + ' Plus', n: p.year + ' · вдвоём, Plus: без тормозов и плавно', plus: p.id,
+    wip: PLUS_WIP.has(p.id),
     roomVersion: (p.id === 'raven' || p.id === 'lode') ? PROTO + 6 : PROTO + 5,
     ic: (typeof PLUS_DATA !== 'undefined' && PLUS_DATA[p.id + '_pic']) || '' }));
   const gameById = id => NETGAMES.find(g => g.id === id) || PLUSNET.find(g => g.id === id);
@@ -97,7 +99,10 @@
     xeno: { a: ['Q', 'A', 'O', 'P', 'M'], b: ['T', 'G', 'F', 'H', 'Y'] },
     zx10: { a: 'kempston', b: 'sinclair1' },
     zx38: { a: ['W', 'S', 'A', 'D', 'X'], b: ['I', 'K', 'J', 'L', 'M'] },
-    zx40: { a: ['D', null, '1', '2', 'X'], b: ['ENTER', null, '9', '0', 'SPACE'] }
+    zx40: { a: ['D', null, '1', '2', 'X'], b: ['ENTER', null, '9', '0', 'SPACE'] },
+    // Combat School: в оригинале POWER падал на -2 каждый тик при +4 за смену направления (нужно >15 нажатий/с — невозможно на клавиатуре).
+    // Смягчаем делитель спада (1→3) и прирост (+4→+8) симметрично для 1P (0x8C67/0x8C9B) и 2P (0x8CB4/0x8CE8).
+    zx64: { a: 'kempston', b: 'sinclair2', patch: A => { A.poke(0x8C67, 3); A.poke(0x8C9B, 8); A.poke(0x8CB4, 3); A.poke(0x8CE8, 8); } }
   };
   const devsOf = id => PROFILE[id] || gameById(id)?.controls || { a: 'kempston', b: 'sinclair1' };
   // В новых профилях игрок может нажимать только кнопки своего джойстика и своё дополнительное действие.
@@ -677,7 +682,7 @@
     return { modeChanged, transportChanged };
   }
   function createRoom(withPwd) {
-    if (!pick) return;
+    if (!pick || pick.wip) return;
     clearNetErr(); flushClosingLinks(); connSeq++;
     if (netMode === 'rtc' && rtcSig !== 'auto' && !(rtcSig === 'eos' && photonFailed)) {
       const wasEos = useEosClient();
@@ -2540,25 +2545,32 @@
     const grid = $('#netGrid');
     if (!grid) return;
     const list = filteredGames();
-    if (pick && !list.some(g => g.id === pick.id)) pick = null;
+    if (pick && (!list.some(g => g.id === pick.id) || pick.wip)) pick = null;
     grid.innerHTML = '';
     if (!list.length) {
       grid.appendChild(el('div', 'netGridEmpty', 'Ничего не найдено'));
     } else {
       for (const g of list) {
-        const on = !!(pick && pick.id === g.id);
-        const c = el('button', 'netCard' + (on ? ' on' : ''));
+        const wip = !!g.wip;
+        const on = !wip && !!(pick && pick.id === g.id);
+        const c = el('button', 'netCard' + (on ? ' on' : '') + (wip ? ' wip' : ''));
         c.setAttribute('aria-pressed', on ? 'true' : 'false');
         const im = el('div', 'netPic'); im.style.backgroundImage = 'url(data:image/png;base64,' + g.ic + ')';
+        if (wip) {
+          c.disabled = true;
+          c.title = 'В разработке';
+          im.appendChild(el('span', 'netWipTag', 'В разработке'));
+        } else {
+          c.onclick = () => {
+            pick = g;
+            for (const card of grid.querySelectorAll('.netCard.on')) { card.classList.remove('on'); card.setAttribute('aria-pressed', 'false'); }
+            c.classList.add('on'); c.setAttribute('aria-pressed', 'true');
+            const b1 = $('#netCreateBtn');
+            if (b1) { b1.disabled = false; b1.className = 'ib on'; }
+            c.focus({ preventScroll: true });
+          };
+        }
         c.appendChild(im); c.appendChild(el('div', 'netName', g.t));
-        c.onclick = () => {
-          pick = g;
-          for (const card of grid.querySelectorAll('.netCard.on')) { card.classList.remove('on'); card.setAttribute('aria-pressed', 'false'); }
-          c.classList.add('on'); c.setAttribute('aria-pressed', 'true');
-          const b1 = $('#netCreateBtn');
-          if (b1) { b1.disabled = false; b1.className = 'ib on'; }
-          c.focus({ preventScroll: true });
-        };
         grid.appendChild(c);
       }
     }

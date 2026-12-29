@@ -294,6 +294,13 @@ input[type=range]::-moz-range-thumb{width:14px;height:14px;border:0;border-radiu
 [data-theme="15"] .netCard.on{background:color-mix(in srgb,#8a4fff 22%,var(--btnH));
   box-shadow:inset 0 0 0 3px #8a4fff,0 0 0 2px #c29bff,0 0 20px rgba(138,79,255,.65)}
 [data-theme="15"] .netCard.on .netPic{box-shadow:inset 0 0 0 2px #8a4fff}
+.netCard.wip{opacity:.5;cursor:not-allowed;filter:grayscale(.65)}
+.netCard.wip:hover{background:var(--btn);box-shadow:inset 0 0 0 1px var(--line2)}
+.netCard.wip .netPic{position:relative;overflow:hidden}
+.netCard.wip .netPic::after{content:'';position:absolute;inset:0;background:rgba(0,0,0,.48)}
+.netWipTag{position:absolute;left:3px;right:3px;top:50%;transform:translateY(-50%);z-index:1;padding:3px 4px;border-radius:6px;
+  background:rgba(12,14,22,.88);color:#fff;font-size:10px;font-weight:800;line-height:1.15;letter-spacing:.2px;text-align:center;
+  box-shadow:0 1px 6px rgba(0,0,0,.55),inset 0 0 0 1px rgba(255,255,255,.22)}
 .netPic{aspect-ratio:1;border-radius:8px;background:#000 center/cover no-repeat;box-shadow:inset 0 0 0 1px var(--line2)}
 .netCard .netPic{width:min(100%,88px);flex:none}
 .netName{font-size:13.5px;font-weight:750;color:var(--ink)}
