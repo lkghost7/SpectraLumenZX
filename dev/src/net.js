@@ -245,17 +245,47 @@
   const hash4 = s => { let h = 7; for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0; return String(h % 100000); };
 
   function say(t) { if (log) log.textContent = t || ''; }
+  let netAlertT = 0, netAlertFadeT = 0, netAlertSeq = 0, netAlertFading = false;
+  function clearNetErrTimers() {
+    clearTimeout(netAlertT); netAlertT = 0;
+    clearTimeout(netAlertFadeT); netAlertFadeT = 0;
+  }
+  function scheduleNetErrAutoHide() {
+    clearNetErrTimers();
+    if (!netAlert || st !== 'pick') return;
+    const seq = netAlertSeq;
+    netAlertFading = false;
+    netAlertT = setTimeout(() => {
+      if (seq !== netAlertSeq || !netAlert) return;
+      netAlertFading = true;
+      const b = $('#netErrBanner');
+      if (b) b.classList.add('fade');
+      netAlertFadeT = setTimeout(() => {
+        if (seq !== netAlertSeq) return;
+        clearNetErr();
+      }, 480);
+    }, 1000);
+  }
   function showNetErr(msg) {
+    clearNetErrTimers();
+    netAlertSeq++;
+    netAlertFading = false;
     netAlert = String(msg || '').trim();
+    if (st === 'pwd') { netAlert = ''; return; }
     const b = $('#netErrBanner'), tx = $('#netErrText');
-    if (b && tx) { tx.textContent = netAlert; b.classList.toggle('show', !!netAlert); }
-    else if (box && isOpen() && (st === 'pick' || st === 'lobby' || st === 'pwd' || st === 'ask')) render();
+    if (b && tx) { b.classList.remove('fade'); tx.textContent = netAlert; b.classList.toggle('show', !!netAlert); }
+    else if (box && isOpen() && (st === 'pick' || st === 'lobby' || st === 'ask')) render();
     if (log && netAlert) log.textContent = '';
+    if (netAlert && st === 'pick') scheduleNetErrAutoHide();
   }
   function clearNetErr() {
+    clearNetErrTimers();
+    netAlertSeq++;
+    netAlertFading = false;
     netAlert = '';
-    const b = $('#netErrBanner');
-    if (b) b.classList.remove('show');
+    const b = $('#netErrBanner'), tx = $('#netErrText');
+    if (b) b.classList.remove('show', 'fade');
+    if (tx) tx.textContent = '';
   }
   function flushClosingLinks() {
     for (const l of closingLinks.splice(0)) { try { l.close(true); } catch (e) { } }
@@ -656,7 +686,7 @@
     if (netMode === 'photon') {
       const pl = photonLoad(), need = P3() ? 3 : 2;
       if (pl.used + need > pl.max) {
-        showNetErr('Сервер Photon заполнен (' + pl.used + '/' + pl.max + ' MAX) — 2 слота в резерве для WebRTC. Выберите WebRTC или Epic.');
+        toPick('Сервер Photon заполнен (' + pl.used + '/' + pl.max + ' MAX) — 2 слота в резерве для WebRTC. Выберите WebRTC или Epic.');
         modeBtnUpd(); return;
       }
     }
@@ -1889,6 +1919,7 @@
   // Игра стоит на первом кадре, на паузе и затемнена — ждём, когда хост нажмёт «Начать игру».
   function stage() {
     if (!pick) return;
+    if (api().closeWindows) api().closeWindows();
     stopGame(); loadGame(P3() ? (host ? rosterNp() : lobbyNp) : 2); api().netCpu(pick.plus ? 1 : roomK());
     try {
       const z = [0, 0, 0, 0, 0, 0, 0, 0, 0], d = devsOf(pick.id);
@@ -1996,6 +2027,7 @@
     toPick(reason ? ('Не удалось войти в комнату: ' + reason) : 'Игра не найдена — комната уже закрыта.');
   }
   function begin() {
+    if (api().closeWindows) api().closeWindows();
     clearTimeout(startT); startT = 0; starting = false; lastStallFrame = -1;
     const again = started;
     pauseAt = -1; pausedBy = -1; rstAsk = null; screenChat(false); api().hold(false);
@@ -2178,9 +2210,17 @@
   // После выхода из комнаты, конца игры или обрыва — к списку сетевых игр, а не в главное меню.
   function toPick(msg) {
     st = 'pick';
-    if (msg) netAlert = String(msg);
+    if (msg) {
+      clearNetErrTimers();
+      netAlertSeq++;
+      netAlertFading = false;
+      netAlert = String(msg).trim();
+    } else {
+      clearNetErr();
+    }
     open();
-    if (msg) api().toast(msg, /Не удалось|прервана|Ошибка|переполнен|не найдена|не установилось|не вышло/i.test(msg));
+    if (netAlert) scheduleNetErrAutoHide();
+    if (msg) api().toast(msg, /Не удалось|прервана|Ошибка|переполнен|не найдена|не установилось|не вышло/i.test(msg), 1000);
   }
   function hideAsk() { if (askBox) askBox.classList.remove('show'); askAction = null; }
   const asking = () => !!askBox && askBox.classList.contains('show');
@@ -2674,12 +2714,14 @@
     else if (inPick) hubMount($('#netChatCol'));
     hubPushStatus(false);
 
-    // Понятная заметная плашка причины ошибки/сбоя соединения (видна и хосту, и гостю)
-    const errBan = el('div', 'netErr' + (netAlert ? ' show' : '')); errBan.id = 'netErrBanner';
-    const errTx = el('span', 'netErrTx', netAlert); errTx.id = 'netErrText';
-    const errX = el('button', 'netErrX', '×'); errX.type = 'button'; errX.title = 'Скрыть'; errX.onclick = clearNetErr;
-    errBan.appendChild(errTx); errBan.appendChild(errX);
-    body.appendChild(errBan);
+    // Понятная заметная плашка причины ошибки/сбоя соединения (во 2-м окне ввода пароля новой комнаты не показывается)
+    if (st !== 'pwd') {
+      const errBan = el('div', 'netErr' + (netAlert ? ' show' : '') + (netAlert && netAlertFading ? ' fade' : '')); errBan.id = 'netErrBanner';
+      const errTx = el('span', 'netErrTx', netAlert); errTx.id = 'netErrText';
+      const errX = el('button', 'netErrX', '×'); errX.type = 'button'; errX.title = 'Скрыть'; errX.onclick = clearNetErr;
+      errBan.appendChild(errTx); errBan.appendChild(errX);
+      body.appendChild(errBan);
+    }
 
     if (st === 'pick') {
       if (netMode === 'ip') ipBlock(body);
@@ -2723,7 +2765,7 @@
 
       const r = el('div', 'row0');
       const b1 = el('button', 'ib' + (pick ? ' on' : '')); b1.id = 'netCreateBtn'; b1.innerHTML = '<b>Создать комнату</b>';
-      b1.disabled = !pick; b1.onclick = () => { st = 'pwd'; render(); };
+      b1.disabled = !pick; b1.onclick = () => { clearNetErr(); st = 'pwd'; render(); };
       r.appendChild(b1); body.appendChild(r);
       fillGames();
       grid.scrollTop = catalogScroll;
@@ -3133,6 +3175,7 @@
   }
 
   function open() {
+    if (api().closeWindows) api().closeWindows();
     if (api().unlockMouse) api().unlockMouse();
     if (!nick) nick = makeNick();
     if (netMode === 'epic' && !pyNet()) netMode = 'rtc';
@@ -3146,6 +3189,7 @@
     if (box) box.classList.remove('show');
     const appEl = $('#app'); if (appEl) appEl.classList.remove('netOpen');
     closeModeMenu(); closeClrPop(); peekDrop();
+    if (!inRoom()) clearNetErr();
     if (!inRoom() && !started) { clearTimeout(ipPoll); ipPoll = 0; hubDisconnect(); dropClient(); rooms = []; netStatus(); }
   }
   const isOpen = () => !!box && box.classList.contains('show');

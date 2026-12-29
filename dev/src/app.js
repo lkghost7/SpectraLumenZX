@@ -303,6 +303,7 @@
   addEventListener('keydown', e => {
     if (fbOpen()) {
       if (e.code === 'Escape') { e.preventDefault(); closeFb(); }
+      else if (e.ctrlKey && e.code === 'KeyN' && !e.altKey) { e.preventDefault(); if (netLock()) { if (!e.repeat) toast('В сетевой игре это выключено'); } else if (window.ZXNet) ZXNet.open(); }
       else if (e.ctrlKey && (e.code === 'Enter' || e.code === 'NumpadEnter')) { e.preventDefault(); sendFb(); }
       return;
     }
@@ -359,11 +360,13 @@
     }
     if (plusWinOpen()) {
       if (e.code === 'Escape') { e.preventDefault(); plusWin(false); }
+      else if (e.ctrlKey && e.code === 'KeyN' && !e.altKey) { e.preventDefault(); if (netLock()) { if (!e.repeat) toast('В сетевой игре это выключено'); } else if (window.ZXNet) ZXNet.open(); }
       else if (e.target.tagName !== 'INPUT') e.preventDefault();
       return;
     }
     if (window.ZXCat && ZXCat.isOpen()) {
       if (e.code === 'Escape') { e.preventDefault(); ZXCat.close(); }
+      else if (e.ctrlKey && e.code === 'KeyN' && !e.altKey) { e.preventDefault(); if (netLock()) { if (!e.repeat) toast('В сетевой игре это выключено'); } else if (window.ZXNet) ZXNet.open(); }
       else if (e.target.tagName !== 'INPUT') e.preventDefault();
       return;
     }
@@ -483,7 +486,7 @@
         renderSheet();
         $('#sheetBody [data-kb-alternate-check] input').focus({ preventScroll: true });
       }
-      if (window.ZXNet?.isOpen() && $('.netKeysLine')) ZXNet.open();
+      if (activeNetKeysEl && activeNetKeysEl.isConnected) renderNetKeys(activeNetKeysEl);
     });
     wrap.dataset.kbAlternateCheck = '';
     return wrap;
@@ -1274,7 +1277,7 @@
   });
   $('#bUnfull').onclick = $('#wFull').onclick = fullscreen;
   let toastT = 0;
-  function toast(msg, err) { const t = $('#toast'); t.textContent = msg; t.className = 'show' + (err ? ' err' : ''); clearTimeout(toastT); toastT = setTimeout(() => t.className = '', err ? 6000 : 2600); }
+  function toast(msg, err, ms) { const t = $('#toast'); t.textContent = msg; t.className = 'show' + (err ? ' err' : ''); clearTimeout(toastT); toastT = setTimeout(() => t.className = '', ms > 0 ? ms : (err ? 6000 : 2600)); }
 
   // ---------- files ----------
   let insertNext = false;
@@ -2209,8 +2212,21 @@
   $$('button').forEach(b => b.addEventListener('focus', () => b.blur()));
   $('#vol').value = cfg.vol; filterChip(); perfChips(); setTheme(cfg.theme); tapeMode(); renderBar(); updatePadChip(); ctlHint(); if (window.ZXI18n) ZXI18n.start(); fit(); initAudio();
   requestAnimationFrame(tick);
+  function closeOtherWindows() {
+    hideMenus();
+    capHint = null; pendKey = null;
+    if (window.ZXCat && ZXCat.isOpen()) ZXCat.close();
+    if (plusWinOpen()) plusWin(false);
+    if (fbOpen()) closeFb();
+    if (pickerOpen()) closePicker();
+    if (aboutOpen()) closeAbout();
+    if (advOpen()) closeAdv();
+    if (sheetOpen()) toggleSheet(null);
+    if (oskOpen()) toggleOsk(false);
+  }
   // Мост для сетевого режима: всё, что ему нужно от эмулятора.
   window.ZXNetApi = {
+    closeWindows: () => closeOtherWindows(),
     key: K,
     current: () => current && { name: current.name, data: current.data },
     openFile: (n, d) => openFile(n, d, false, true),
@@ -2244,7 +2260,7 @@
     plusSetNoMusic: on => { zx.muteAy = !!on; if (plus) plus.noMusic = !!on; },
     audioPush: () => { zx.sound = true; if (audioOK()) pushAudio(); },
     status: s => status(s),
-    toast: (s, e) => toast(s, e),
+    toast: (s, e, ms) => toast(s, e, ms),
     hash: () => {                       // короткая подпись состояния для сверки
       let h = 2166136261 >>> 0;
       const add = v => { h ^= v & 255; h = Math.imul(h, 16777619) >>> 0; };
