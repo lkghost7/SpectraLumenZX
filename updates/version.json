@@ -1,13 +1,13 @@
 {
-  "version": "1.18",
+  "version": "1.19",
   "min_exe": "1.01",
-  "bundle_url": "https://raw.githubusercontent.com/lkghost7/SpectraLumenZX/v1.18/updates/bundle.json.gz",
+  "bundle_url": "https://raw.githubusercontent.com/lkghost7/SpectraLumenZX/v1.19/updates/bundle.json.gz",
   "bundle_fallback_url": "https://raw.githubusercontent.com/lkghost7/SpectraLumenZX/main/updates/bundle.json.gz",
-  "sha256": "c1d853e4c6cbe024539b6881ff14bd498b598444b26d5a6091c7fe6501fd47e6",
-  "size": 458664,
-  "notes": "Сеть: плавное скрытие плашки через 1 с, без плашки в окне пароля комнаты, закрытие других окон и показ сети поверх всех",
+  "sha256": "1d852fb93c8301d2021739d44c20dd62312099a7d15fec5d4c6431c4f2dfd2ff",
+  "size": 458672,
+  "notes": "All-American Basketball: исправлены перепутанные вверх/вниз у 2-го игрока",
   "feedback_url": "https://slzx-feedback.lkghost7.workers.dev",
   "exe_url": "https://github.com/lkghost7/SpectraLumenZX/releases/latest/download/SpectraLumenZX.exe",
-  "updated_at": "2026-12-29T10:21:03Z",
+  "updated_at": "2026-12-29T10:43:54Z",
   "exe_sha256": "456f744738cf0a50247edbdc08dc08d8708cbef3bf40daaaedf8bb50af45d84f"
 }

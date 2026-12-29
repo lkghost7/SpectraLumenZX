@@ -93,7 +93,8 @@
     silkworm: { a: 'kempston', b: 'sinclair2' },
     turtles: { a: ['A', 'Z', 'X', 'C', 'V'], b: 'sinclair1' },
     victoryroad: { a: 'kempston', b: 'sinclair1', alt: ['Z', 'M'] },
-    xeno: { a: ['Q', 'A', 'O', 'P', 'M'], b: ['T', 'G', 'F', 'H', 'Y'] }
+    xeno: { a: ['Q', 'A', 'O', 'P', 'M'], b: ['T', 'G', 'F', 'H', 'Y'] },
+    zx10: { a: 'kempston', b: 'sinclair1' }
   };
   const devsOf = id => PROFILE[id] || gameById(id)?.controls || { a: 'kempston', b: 'sinclair1' };
   // В новых профилях игрок может нажимать только кнопки своего джойстика и своё дополнительное действие.
