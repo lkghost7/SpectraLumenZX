@@ -131,7 +131,7 @@
   let frame = 0, mine = [], theirs = [], started = false;
   let stalls = 0, ping = 0, pingAt = 0, desync = false, acc = 0, rxState = null;
   let box = null, log = null, pendingJoin = null, lastErr = '';
-  let catalogScroll = 0;
+  let catalogScroll = 0, pendingCenterPick = false;
   let catalogLetter = 'ALL';
   let catalogQuery = '';
   const letters = ['ALL', ...'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'Plus'];
@@ -2216,6 +2216,11 @@
   // После выхода из комнаты, конца игры или обрыва — к списку сетевых игр, а не в главное меню.
   function toPick(msg) {
     st = 'pick';
+    if (pick) {
+      if (pick.plus) { catalogLetter = 'Plus'; catalogQuery = ''; }
+      else if (!filteredGames().some(g => g.id === pick.id)) { catalogLetter = 'ALL'; catalogQuery = ''; }
+      pendingCenterPick = true;
+    }
     if (msg) {
       clearNetErrTimers();
       netAlertSeq++;
@@ -2704,12 +2709,33 @@
   function refreshRooms() { roomTick(); for (const t of [700, 1600, 3200]) setTimeout(roomTick, t); }
   setInterval(roomTick, 2500);
 
+  function restoreNetGridScroll(centerPick) {
+    const grid = $('#netGrid');
+    if (!grid || !isOpen()) return;
+    const card = pick && grid.querySelector('.netCard.on');
+    if (card) {
+      const gRect = grid.getBoundingClientRect();
+      if (gRect.height > 0) {
+        grid.scrollTop = catalogScroll;
+        const cRect = card.getBoundingClientRect();
+        const visible = cRect.top >= gRect.top + 4 && cRect.bottom <= gRect.bottom - 4;
+        if (centerPick || !visible) {
+          const targetTop = grid.scrollTop + (cRect.top - gRect.top) - Math.round((gRect.height - cRect.height) / 2);
+          grid.scrollTop = Math.max(0, targetTop);
+          catalogScroll = grid.scrollTop;
+        }
+        return;
+      }
+    }
+    grid.scrollTop = catalogScroll;
+  }
+
   function render() {
     if (cpuDrag) { renderLater = true; return; }
     if (!box) build();
     const body = $('#netBody');
     const priorGrid = body.querySelector('.netGrid');
-    if (priorGrid) catalogScroll = priorGrid.scrollTop;
+    if (priorGrid && isOpen()) catalogScroll = priorGrid.scrollTop;
     body.innerHTML = '';
     body.classList.toggle('pick', st === 'pick');
     const inLobby = st === 'lobby';
@@ -2767,6 +2793,7 @@
       }
       body.appendChild(alphabet);
       const grid = el('div', 'netGrid'); grid.id = 'netGrid';
+      grid.onscroll = () => { if (isOpen()) catalogScroll = grid.scrollTop; };
       body.appendChild(grid);
 
       const r = el('div', 'row0');
@@ -2774,7 +2801,10 @@
       b1.disabled = !pick; b1.onclick = () => { clearNetErr(); st = 'pwd'; render(); };
       r.appendChild(b1); body.appendChild(r);
       fillGames();
-      grid.scrollTop = catalogScroll;
+      if (isOpen()) {
+        restoreNetGridScroll(pendingCenterPick);
+        pendingCenterPick = false;
+      }
       }
       if (showRooms) {
       const hd = el('div', 'netRoomsHead');
@@ -3188,10 +3218,17 @@
     if (!inRoom()) { photonFailed = false; if (netMode === 'rtc') rtcSig = 'auto'; }
     render(); box.classList.add('show');
     const appEl = $('#app'); if (appEl) appEl.classList.add('netOpen');
-    if (st === 'pick') refreshRooms(); if (!hubOff) hubEnsure();
+    if (st === 'pick') {
+      restoreNetGridScroll(pendingCenterPick);
+      pendingCenterPick = false;
+      refreshRooms();
+    }
+    if (!hubOff) hubEnsure();
     if (netMode === 'ip' && ipRole === 'host' && ipInfo && ipInfo.running) ipPollLoop();
   }
   function close() {
+    const g = $('#netGrid');
+    if (g && isOpen()) catalogScroll = g.scrollTop;
     if (box) box.classList.remove('show');
     const appEl = $('#app'); if (appEl) appEl.classList.remove('netOpen');
     closeModeMenu(); closeClrPop(); peekDrop();

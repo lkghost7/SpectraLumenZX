@@ -1,13 +1,13 @@
 {
-  "version": "1.22",
+  "version": "1.23",
   "min_exe": "1.01",
-  "bundle_url": "https://raw.githubusercontent.com/lkghost7/SpectraLumenZX/v1.22/updates/bundle.json.gz",
+  "bundle_url": "https://raw.githubusercontent.com/lkghost7/SpectraLumenZX/v1.23/updates/bundle.json.gz",
   "bundle_fallback_url": "https://raw.githubusercontent.com/lkghost7/SpectraLumenZX/main/updates/bundle.json.gz",
-  "sha256": "62fbac4c0c0eb60a0b2655caad73fd8b31c7b8c751dcf99d79e3da38ef4ce836",
-  "size": 458862,
-  "notes": "Bounzai: повороты перенесены на влево/вправо, газ на вверх, исправлен огонь 2-го игрока",
+  "sha256": "ad03233004748997eccae0c8be7b0d3154f02559e9a4711fab125b37ad7749d2",
+  "size": 459365,
+  "notes": "Сеть: возврат списка к запущенной игре и яркая 5px рамка выделения во всех темах",
   "feedback_url": "https://slzx-feedback.lkghost7.workers.dev",
   "exe_url": "https://github.com/lkghost7/SpectraLumenZX/releases/latest/download/SpectraLumenZX.exe",
-  "updated_at": "2026-12-29T11:46:26Z",
+  "updated_at": "2026-12-29T11:59:23Z",
   "exe_sha256": "456f744738cf0a50247edbdc08dc08d8708cbef3bf40daaaedf8bb50af45d84f"
 }
