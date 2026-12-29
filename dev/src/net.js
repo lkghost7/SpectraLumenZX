@@ -102,7 +102,8 @@
     zx40: { a: ['D', null, '1', '2', 'X'], b: ['ENTER', null, '9', '0', 'SPACE'] },
     // Combat School: в оригинале POWER падал на -2 каждый тик при +4 за смену направления (нужно >15 нажатий/с — невозможно на клавиатуре).
     // Смягчаем делитель спада (1→3) и прирост (+4→+8) симметрично для 1P (0x8C67/0x8C9B) и 2P (0x8CB4/0x8CE8).
-    zx64: { a: 'kempston', b: 'sinclair2', patch: A => { A.poke(0x8C67, 3); A.poke(0x8C9B, 8); A.poke(0x8CB4, 3); A.poke(0x8CE8, 8); } }
+    zx64: { a: 'kempston', b: 'sinclair2', patch: A => { A.poke(0x8C67, 3); A.poke(0x8C9B, 8); A.poke(0x8CB4, 3); A.poke(0x8CE8, 8); } },
+    zx76: { a: ['O', 'P', 'A', 'Q', 'M'], b: ['F', 'H', 'G', 'T', 'Y'] }
   };
   const devsOf = id => PROFILE[id] || gameById(id)?.controls || { a: 'kempston', b: 'sinclair1' };
   // В новых профилях игрок может нажимать только кнопки своего джойстика и своё дополнительное действие.
