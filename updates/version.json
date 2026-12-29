@@ -1,13 +1,13 @@
 {
-  "version": "1.25",
+  "version": "1.26",
   "min_exe": "1.01",
-  "bundle_url": "https://raw.githubusercontent.com/lkghost7/SpectraLumenZX/v1.25/updates/bundle.json.gz",
+  "bundle_url": "https://raw.githubusercontent.com/lkghost7/SpectraLumenZX/v1.26/updates/bundle.json.gz",
   "bundle_fallback_url": "https://raw.githubusercontent.com/lkghost7/SpectraLumenZX/main/updates/bundle.json.gz",
-  "sha256": "3aa06090d7bf8f4b85b7897b82289c12cc97982ea4d30401f31b7f6988f4b8fe",
-  "size": 459888,
-  "notes": "Double Dash: исправлены перепутанные направления управления для 1P и 2P",
+  "sha256": "2587040af5cd1ae27272f14a087e3d0e27a31352dbb9b0cb83997d57271cff21",
+  "size": 459906,
+  "notes": "Flamin' Iron: исправлено управление 2-го игрока (Cursor 7/6/5/8/0 вместо Sinclair 1)",
   "feedback_url": "https://slzx-feedback.lkghost7.workers.dev",
   "exe_url": "https://github.com/lkghost7/SpectraLumenZX/releases/latest/download/SpectraLumenZX.exe",
-  "updated_at": "2026-12-29T12:41:27Z",
+  "updated_at": "2026-12-29T13:25:26Z",
   "exe_sha256": "456f744738cf0a50247edbdc08dc08d8708cbef3bf40daaaedf8bb50af45d84f"
 }
