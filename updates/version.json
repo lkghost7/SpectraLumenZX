@@ -1,13 +1,13 @@
 {
-  "version": "1.20",
+  "version": "1.21",
   "min_exe": "1.01",
-  "bundle_url": "https://raw.githubusercontent.com/lkghost7/SpectraLumenZX/v1.20/updates/bundle.json.gz",
+  "bundle_url": "https://raw.githubusercontent.com/lkghost7/SpectraLumenZX/v1.21/updates/bundle.json.gz",
   "bundle_fallback_url": "https://raw.githubusercontent.com/lkghost7/SpectraLumenZX/main/updates/bundle.json.gz",
-  "sha256": "2ac22a77b2b7a298ceb4a5a000df1673e3f349c61214417cf0af82f7c2b77acd",
-  "size": 458801,
-  "notes": "Batty: разделено управление 1P (Kempston) и 2P (Interface II / Sinclair 1) без стаггеров; заголовок «Управление» в сетевом лобби",
+  "sha256": "acc4c8072c53d319e111655c2ba3b6950236451eb25ff3bb13d0c1d4ef937390",
+  "size": 458832,
+  "notes": "Bomb Munchies: исправлены перепутанные влево/вниз у обоих игроков",
   "feedback_url": "https://slzx-feedback.lkghost7.workers.dev",
   "exe_url": "https://github.com/lkghost7/SpectraLumenZX/releases/latest/download/SpectraLumenZX.exe",
-  "updated_at": "2026-12-29T11:21:45Z",
+  "updated_at": "2026-12-29T11:36:38Z",
   "exe_sha256": "456f744738cf0a50247edbdc08dc08d8708cbef3bf40daaaedf8bb50af45d84f"
 }
