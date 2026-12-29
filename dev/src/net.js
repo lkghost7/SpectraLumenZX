@@ -84,7 +84,8 @@
       // В 128K оба счётчика жизней лежат в странице 0, даже когда в $C000 подключена другая страница.
       over: peek => peek(0xF935, 0) === 0 && peek(0xF936, 0) === 0
     },
-    batty: { a: 'cursor', b: 'sinclair2' },
+    // Batty: в снимке NETREADY оба игрока были на Cursor — ставим 1P на Kempston (0xB7EF=1), 2P на Interface II / Sinclair 1 (0xB7F7=3).
+    batty: { a: 'kempston', b: 'sinclair1', patch: A => { A.poke(0xB7EF, 1); A.poke(0xB7F7, 3); A.poke(0x92BE, 124); A.poke(0x92C0, 156); } },
     basketmaster: { a: 'kempston', b: ['0', 'O', 'H', 'J', 'M'] },
     zybex: { a: 'sinclair1', b: ['I', 'M', 'J', 'K', 'O'] },
     doubledragon2: { a: 'kempston', b: 'sinclair1' },
@@ -1915,6 +1916,8 @@
     // на троих — свой снимок: в меню игры все три водителя люди (третий на Kempston)
     const r = typeof NETREADY !== 'undefined' && ((n === 3 && NETREADY[pick.id + '_3p']) || NETREADY[pick.id]);
     if (r) api().netLoad(r);
+    const prof = PROFILE[pick.id];
+    if (prof && prof.patch) prof.patch(api());
     if (roomInf(!!useStart) && typeof applyNetCheats === 'function') applyNetCheats(pick.id, api(), false);
   }
   // Игра стоит на первом кадре, на паузе и затемнена — ждём, когда хост нажмёт «Начать игру».
@@ -2562,7 +2565,7 @@
 
   // Управление: у обоих Kempston. Клавиши можно переназначить прямо здесь, как на стартовом экране.
   function ctlNote(body) {
-    body.appendChild(el('div', 'sec', P3() ? 'Управление · у всех Kempston' : 'Управление · у обоих Kempston'));
+    body.appendChild(el('div', 'sec', 'Управление'));
     const k = api().kempKeys(), line = el('div', 'netKeysLine');
     if (api().renderNetKeys) {
       api().renderNetKeys(line);
